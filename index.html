@@ -149,8 +149,8 @@
 
         solve() {
             const N = this.segments.length;
-            let Z = math.zeros(N, N, 'complex');
-            let V = math.zeros(N, 'complex');
+            let Z = math.zeros(N, N);
+            let V = math.zeros(N);
 
             // Delta gap source at center segment
             const mid_idx = Math.floor(N / 2);
