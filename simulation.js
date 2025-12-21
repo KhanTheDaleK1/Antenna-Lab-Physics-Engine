@@ -528,3 +528,13 @@ function visualizeAperturePattern(hpbw_deg) {
 // --- INITIALIZATION ---
 switchTab('wire');
 updateUIForAntennaType();
+
+function setMobileClass() {
+    const ua = navigator.userAgent || '';
+    const isMobileUA = /Android|iPhone|iPad|iPod|IEMobile|Opera Mini/i.test(ua);
+    const isNarrow = window.matchMedia('(max-width: 900px)').matches;
+    document.body.classList.toggle('is-mobile', isMobileUA || isNarrow);
+}
+
+setMobileClass();
+window.addEventListener('resize', setMobileClass);
