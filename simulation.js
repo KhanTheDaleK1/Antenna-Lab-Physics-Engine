@@ -1,6 +1,6 @@
 ﻿/**
  * @file simulation.js
- * @version 2.1.0-DEDUPLICATED
+ * @version 3.0.0
  * @description Core logic for the Antenna Lab Engineering Dashboard.
  */
 
@@ -28,23 +28,23 @@ function switchTab(tabId) {
     const hudPlots = document.getElementById('hud-plots');
 
     if (tabId === 'aperture') {
-        if(hudTelemetry) hudTelemetry.classList.remove('hidden');
-        if(hudMath) hudMath.classList.remove('hidden');
-        if(hudPlots) hudPlots.classList.add('hidden'); 
-        if(groundPlane) groundPlane.visible = false;
+        if (hudTelemetry) hudTelemetry.classList.remove('hidden');
+        if (hudMath) hudMath.classList.remove('hidden');
+        if (hudPlots) hudPlots.classList.add('hidden');
+        if (groundPlane) groundPlane.visible = false;
         setMathReadout('aperture');
         setColorScaleVisibility(true);
     } else if (tabId === 'wire') {
-        if(hudTelemetry) hudTelemetry.classList.remove('hidden');
-        if(hudMath) hudMath.classList.remove('hidden');
-        if(hudPlots) hudPlots.classList.remove('hidden');
-        updateUIForAntennaType(); 
+        if (hudTelemetry) hudTelemetry.classList.remove('hidden');
+        if (hudMath) hudMath.classList.remove('hidden');
+        if (hudPlots) hudPlots.classList.remove('hidden');
+        updateUIForAntennaType();
         setMathReadout('wire');
         setColorScaleVisibility(true);
     } else {
-        if(hudTelemetry) hudTelemetry.classList.add('hidden');
-        if(hudMath) hudMath.classList.add('hidden');
-        if(hudPlots) hudPlots.classList.add('hidden');
+        if (hudTelemetry) hudTelemetry.classList.add('hidden');
+        if (hudMath) hudMath.classList.add('hidden');
+        if (hudPlots) hudPlots.classList.add('hidden');
         setColorScaleVisibility(false);
     }
 }
@@ -52,7 +52,7 @@ function switchTab(tabId) {
 // --- THREE.JS SCENE SETUP ---
 const container = document.getElementById('canvas-container');
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x050608); 
+scene.background = new THREE.Color(0x0b0c10);
 
 const camera = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 0.1, 1000);
 camera.position.set(2, 2, 5);
@@ -65,16 +65,17 @@ container.appendChild(renderer.domElement);
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 
-const gridHelper = new THREE.GridHelper(10, 20, 0x1f2833, 0x050608);
+const gridHelper = new THREE.GridHelper(10, 20, 0x1f2833, 0x0b0c10);
 scene.add(gridHelper);
-// Add lights so cylinder geometry is visible.
+
+// Lighting for Lambert materials.
 const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
 scene.add(ambientLight);
 const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
 dirLight.position.set(5, 10, 7);
 scene.add(dirLight);
 
-const antennaMaterial = new THREE.LineBasicMaterial({ color: 0x00f2ff, linewidth: 2 });
+// --- SHARED VISUALS ---
 const antennaGroup = new THREE.Group();
 scene.add(antennaGroup);
 
@@ -99,16 +100,19 @@ window.addEventListener('resize', () => {
     renderer.setSize(container.clientWidth, container.clientHeight);
 });
 
+// --- HELPERS ---
+function getUIElement(id) {
+    return document.getElementById(id);
+}
+
 function createLine(p1, p2, colorHex) {
     const v1 = new THREE.Vector3(...p1);
     const v2 = new THREE.Vector3(...p2);
     const distance = v1.distanceTo(v2);
-    const midPoint = new THREE.Vector3().addVectors(v1, v2).multiplyScalar(0.5);
     const geometry = new THREE.CylinderGeometry(0.005, 0.005, distance, 8);
     const material = new THREE.MeshLambertMaterial({ color: colorHex });
     const cylinder = new THREE.Mesh(geometry, material);
-    const direction = new THREE.Vector3().subVectors(v2, v1).normalize();
-    const arrow = new THREE.ArrowHelper(direction, v1);
+    const midPoint = new THREE.Vector3().addVectors(v1, v2).multiplyScalar(0.5);
     cylinder.position.copy(midPoint);
     cylinder.lookAt(v2);
     cylinder.rotateX(Math.PI / 2);
@@ -116,7 +120,6 @@ function createLine(p1, p2, colorHex) {
 }
 
 // --- VISUALIZATION CLASSES ---
-
 class PolarPlotter {
     constructor(canvasId) {
         this.canvas = document.getElementById(canvasId);
@@ -141,7 +144,8 @@ class PolarPlotter {
         });
         for (let i = 0; i < 12; i++) {
             const angle = (i * 30) * Math.PI / 180;
-            ctx.beginPath(); ctx.moveTo(this.center, this.center);
+            ctx.beginPath();
+            ctx.moveTo(this.center, this.center);
             ctx.lineTo(this.center + Math.cos(angle) * this.radius, this.center + Math.sin(angle) * this.radius);
             ctx.stroke();
         }
@@ -152,7 +156,7 @@ class PolarPlotter {
         this.drawGrid();
         const ctx = this.ctx;
         let maxU = 0;
-        dataPoints.forEach(p => maxU = Math.max(maxU, p.gain));
+        dataPoints.forEach(p => { maxU = Math.max(maxU, p.gain); });
         if (maxU === 0) return;
         ctx.beginPath();
         ctx.strokeStyle = '#00f2ff';
@@ -189,12 +193,16 @@ class SweepPlotter {
         const ctx = this.ctx, w = this.width, h = this.height, p = 25;
         ctx.clearRect(0, 0, w, h);
         ctx.strokeStyle = '#45a29e';
-        ctx.beginPath(); ctx.moveTo(p, p); ctx.lineTo(p, h-p); ctx.lineTo(w-p, h-p); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(p, p);
+        ctx.lineTo(p, h - p);
+        ctx.lineTo(w - p, h - p);
+        ctx.stroke();
         ctx.strokeStyle = '#00f2ff';
         ctx.beginPath();
         results.forEach((r, i) => {
-            const x = p + (i / (results.length-1)) * (w - 2*p);
-            const y = p + (Math.max(r.s11, -30) / -30) * (h - 2*p);
+            const x = p + (i / (results.length - 1)) * (w - 2 * p);
+            const y = p + (Math.max(r.s11, -30) / -30) * (h - 2 * p);
             if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         });
         ctx.stroke();
@@ -213,7 +221,6 @@ function calcCoax() {
 }
 
 // --- PHYSICS ENGINE (MoM) ---
-
 class MoMSolver {
     constructor(frequencyMhz) {
         this.c = 2.99792458e8;
@@ -222,7 +229,7 @@ class MoMSolver {
         this.k = 2 * Math.PI / this.lambda_;
         this.mu0 = 4 * Math.PI * 1e-7;
         this.omega = 2 * Math.PI * this.f;
-        this.Z0 = 376.73; 
+        this.Z0 = 376.73;
         this.segments = [];
         this.currents = [];
         this.inputImpedance = math.complex(0, 0);
@@ -230,84 +237,127 @@ class MoMSolver {
     }
 
     add_wire(start, end, radius, num_segments = 20) {
-        start = math.matrix(start); end = math.matrix(end);
-        const vec = math.subtract(end, start), length = math.norm(vec);
+        start = math.matrix(start);
+        end = math.matrix(end);
+        const vec = math.subtract(end, start);
+        const length = math.norm(vec);
         if (length === 0) return 0;
-        const dl = length / num_segments, unit_vec = math.divide(vec, length);
+        const dl = length / num_segments;
+        const unit_vec = math.divide(vec, length);
+
         for (let i = 0; i < num_segments; i++) {
             const p1 = math.add(start, math.multiply(unit_vec, i * dl));
             const p2 = math.add(start, math.multiply(unit_vec, (i + 1) * dl));
             const center = math.divide(math.add(p1, p2), 2);
-            this.segments.push({ p1, p2, center, length: dl, radius, orientation: unit_vec });
+            this.segments.push({
+                p1: p1, p2: p2, center: center,
+                length: dl, radius: radius, orientation: unit_vec
+            });
         }
         return num_segments;
     }
 
     solve(feed_indices) {
-        const N = this.segments.length; if (N === 0) return;
-        let Z = math.zeros(N, N), V = math.zeros(N, 1);
-        const feeds = feed_indices || [Math.floor(N / 2)];
-        feeds.forEach(idx => { if (idx < N) V.set([idx, 0], math.complex(-1.0, 0)); });
+        const N = this.segments.length;
+        if (N === 0) return;
+
+        let Z = math.zeros(N, N);
+        let V = math.zeros(N, 1);
+
+        const indices_to_feed = feed_indices || [Math.floor(N / 2)];
+        indices_to_feed.forEach(idx => {
+            if (idx < N) V.set([idx, 0], math.complex(-1.0, 0));
+        });
+
         for (let m = 0; m < N; m++) {
             for (let n = 0; n < N; n++) {
-                const rm = this.segments[m].center, rn = this.segments[n].center, dist = math.norm(math.subtract(rm, rn));
+                const rm = this.segments[m].center;
+                const rn = this.segments[n].center;
+                const dist = math.norm(math.subtract(rm, rn));
+
                 if (m === n) {
-                    const delta = this.segments[m].length, a = this.segments[m].radius;
-                    const val = -1 * (this.Z0 * this.k * delta) / (2 * Math.PI) * Math.log(delta / a);
-                    Z.set([m,n], math.complex(0, val));
+                    const delta = this.segments[m].length;
+                    const a = this.segments[m].radius;
+                    const shapeFactor = 2 * Math.log(delta / a);
+                    const Z_nn = math.multiply(math.complex(0, -1 * (this.Z0 * this.k * delta) / (2 * Math.PI)), shapeFactor);
+                    Z.set([m, n], Z_nn);
                 } else {
                     const phase = math.exp(math.multiply(math.complex(0, -this.k), dist));
-                    const G = math.divide(phase, 4 * Math.PI * dist);
-                    let Zvec = math.multiply(math.complex(0, -this.omega * this.mu0 * this.segments[m].length * this.segments[n].length), G);
-                    Zvec = math.multiply(Zvec, math.dot(this.segments[m].orientation.toArray(), this.segments[n].orientation.toArray()));
-                    const eps = 1e-5, vecN = this.segments[n].orientation;
-                    const gp = math.divide(math.exp(math.multiply(math.complex(0, -this.k), math.norm(math.subtract(rm, math.add(rn, math.multiply(vecN, eps)))))), 4 * Math.PI * math.norm(math.subtract(rm, math.add(rn, math.multiply(vecN, eps)))));
-                    const gm = math.divide(math.exp(math.multiply(math.complex(0, -this.k), math.norm(math.subtract(rm, math.subtract(rn, math.multiply(vecN, eps)))))), 4 * Math.PI * math.norm(math.subtract(rm, math.subtract(rn, math.multiply(vecN, eps)))));
-                    const d2G = math.divide(math.subtract(math.add(gp, gm), math.multiply(G, 2)), eps * eps);
-                    const Zsca = math.multiply(math.multiply(math.divide(math.complex(0, -this.omega * this.mu0 * this.segments[m].length * this.segments[n].length), this.k * this.k), d2G), 1);
-                    Z.set([m, n], math.add(Zvec, Zsca));
+                    const greens = dist > 0 ? math.divide(phase, (4 * Math.PI * dist)) : 0;
+                    let Z_vector = math.multiply(math.complex(0, -this.omega * this.mu0 * this.segments[m].length * this.segments[n].length), greens);
+                    const orientation_dot = math.dot(this.segments[m].orientation.toArray(), this.segments[n].orientation.toArray());
+                    Z_vector = math.multiply(Z_vector, orientation_dot);
+                    Z.set([m, n], Z_vector);
                 }
             }
         }
+
         try {
             this.currents = math.flatten(math.lusolve(Z, V)).toArray();
-            this.feedCurrent = this.currents[feeds[0]];
+            const feed_idx = indices_to_feed[0];
+            this.feedCurrent = this.currents[feed_idx];
             this.inputImpedance = math.divide(math.complex(-1.0, 0), this.feedCurrent);
-        } catch (e) { console.error(e); }
+        } catch (e) {
+            console.error(e);
+            this.currents = Array(N).fill(math.complex(0, 0));
+        }
+    }
+
+    _linspace(start, stop, num) {
+        const step = (stop - start) / (num - 1);
+        return Array.from({length: num}, (_, i) => start + step * i);
     }
 
     compute_performance() {
-        if (this.segments.length === 0 || this.currents.length === 0) return { gainPattern: [], maxGain: 0, inputImpedance: this.inputImpedance };
-        const tSteps = 30, pSteps = 60;
-        let U = [], maxU = 0, totalP = 0;
-        const dT = Math.PI / (tSteps - 1), dP = (2 * Math.PI) / (pSteps - 1);
-        for (let t = 0; t < tSteps; t++) {
-            const theta = 0.001 + (Math.PI - 0.002) * t / (tSteps - 1);
+        if (this.segments.length === 0) return { gainPattern: [], maxGain: 0, inputImpedance: 0 };
+
+        const theta_steps = 30;
+        const phi_steps = 60;
+        const thetas = this._linspace(0.001, Math.PI - 0.001, theta_steps);
+        const phis = this._linspace(0, 2 * Math.PI, phi_steps);
+
+        let U_pattern = [];
+        let max_U = 0;
+        let totalPower = 0;
+        const d_theta = Math.PI / (theta_steps - 1);
+        const d_phi = (2 * Math.PI) / (phi_steps - 1);
+
+        for (const theta of thetas) {
             let row = [];
-            for (let p = 0; p < pSteps; p++) {
-                const phi = 2 * Math.PI * p / (pSteps - 1);
-                const rhat = [Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi)];
-                let Eth = math.complex(0, 0);
-                this.segments.forEach((seg, i) => {
-                    const phase = math.exp(math.multiply(math.complex(0, this.k), math.dot(rhat, seg.center.toArray())));
-                    const dot = seg.orientation.get([0]) * Math.cos(theta) * Math.cos(phi) - seg.orientation.get([1]) * Math.sin(theta) + seg.orientation.get([2]) * Math.cos(theta) * Math.sin(phi);
-                    Eth = math.add(Eth, math.multiply(this.currents[i], math.multiply(phase, dot)));
-                });
-                const val = math.pow(math.abs(Eth), 2); if (val > maxU) maxU = val;
-                row.push(val); totalP += val * Math.sin(theta) * dT * dP;
+            for (const phi of phis) {
+                const r_hat = [Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi)];
+                let E_sum = math.complex(0, 0);
+
+                for (let i = 0; i < this.segments.length; i++) {
+                    const I_i = this.currents[i];
+                    const pos = this.segments[i].center.toArray();
+                    const phase_val = this.k * math.dot(r_hat, pos);
+                    const phase_term = math.exp(math.complex(0, phase_val));
+                    const theta_hat = [
+                        Math.cos(theta) * Math.cos(phi),
+                        Math.cos(theta) * Math.sin(phi),
+                        -Math.sin(theta)
+                    ];
+                    const align = math.dot(this.segments[i].orientation.toArray(), theta_hat);
+                    const contribution = math.multiply(math.multiply(I_i, phase_term), align);
+                    E_sum = math.add(E_sum, contribution);
+                }
+
+                const U = math.abs(E_sum) ** 2;
+                if (U > max_U) max_U = U;
+                row.push(U);
+                totalPower += U * Math.sin(theta) * d_theta * d_phi;
             }
-            U.push(row);
+            U_pattern.push(row);
         }
-        const Pin = 0.5 * this.inputImpedance.re * math.pow(math.abs(this.feedCurrent), 2);
-        const eff = (Pin > 0) ? totalP / Pin : 0;
-        const D = (totalP > 0) ? (4 * Math.PI * maxU) / totalP : 0;
-        return { gainPattern: maxU > 0 ? U.map(r => r.map(v => v / maxU)) : U, maxGain: D * eff, inputImpedance: this.inputImpedance };
+
+        const gainPattern = (max_U > 0) ? U_pattern.map(r => r.map(v => v / max_U)) : U_pattern;
+        const directivity = (totalPower > 0) ? (4 * Math.PI * max_U) / totalPower : 0;
+        return { gainPattern, maxGain: directivity, inputImpedance: this.inputImpedance };
     }
 }
 
 // --- UI HELPERS ---
-function getUIElement(id) { return document.getElementById(id); }
-
 function setMathReadout(mode) {
     const hud = getUIElement('sim-math');
     if (!hud) return;
@@ -324,15 +374,26 @@ function setMathReadout(mode) {
         "E_theta = sum I_n * exp(j*k*r_hat dot r_n) * (u_n dot theta_hat)";
 }
 
-function setColorScaleVisibility(show) { const el = getUIElement('color-scale'); if (el) el.classList.toggle('hidden', !show); }
+function setColorScaleVisibility(show) {
+    const el = getUIElement('color-scale');
+    if (el) el.classList.toggle('hidden', !show);
+}
 
 function updateUIForAntennaType() {
-    const sel = getUIElement('sim-antenna-type'), iv = getUIElement('inverted-v-controls'), yu = getUIElement('yagi-uda-controls'), ll = getUIElement('sim-len-label');
+    const sel = getUIElement('sim-antenna-type');
+    const iv = getUIElement('inverted-v-controls');
+    const yu = getUIElement('yagi-uda-controls');
+    const ll = getUIElement('sim-len-label');
     if (!sel || !iv || !yu || !ll) return;
     iv.classList.toggle('hidden', sel.value !== 'inverted-v');
     yu.classList.toggle('hidden', sel.value !== 'yagi-uda');
-    if (currentTab === 'wire' && sel.value === 'monopole') { groundPlane.visible = true; ll.innerText = 'ELEMENT LENGTH (M)'; }
-    else { groundPlane.visible = false; ll.innerText = (sel.value === 'yagi-uda') ? 'DRIVEN ELEMENT (M)' : 'TOTAL LENGTH (M)'; }
+    if (currentTab === 'wire' && sel.value === 'monopole') {
+        groundPlane.visible = true;
+        ll.innerText = 'ELEMENT LENGTH (M)';
+    } else {
+        groundPlane.visible = false;
+        ll.innerText = (sel.value === 'yagi-uda') ? 'DRIVEN ELEMENT (M)' : 'TOTAL LENGTH (M)';
+    }
 }
 
 // --- MAIN SIMULATION ---
@@ -346,7 +407,9 @@ function runSimulation() {
         const length = parseFloat(getUIElement('sim-len').value);
         const p_w = parseFloat(getUIElement('sim-power').value);
         const dist = parseFloat(getUIElement('sim-dist').value);
-        while(antennaGroup.children.length > 0) antennaGroup.remove(antennaGroup.children[0]);
+
+        while (antennaGroup.children.length > 0) antennaGroup.remove(antennaGroup.children[0]);
+
         try {
             const solver = new MoMSolver(freq);
             let feed = null;
@@ -376,7 +439,7 @@ function runSimulation() {
                 solver.add_wire([0, -length/2, 0], [0, length/2, 0], wireRadius, 15);
                 feed = [15 + 7];
                 const directors = parseInt(getUIElement('yagi-directors').value);
-                for(let i=1; i<=directors; i++) {
+                for (let i = 1; i <= directors; i++) {
                     const dPos = spacing * i;
                     solver.add_wire([dPos, -dirLen/2, 0], [dPos, dirLen/2, 0], wireRadius, 15);
                 }
@@ -397,12 +460,12 @@ function runSimulation() {
             const Z = perf.inputImpedance;
             const gain_dbi = 10 * Math.log10(perf.maxGain + 1e-9);
             getUIElement('sim-results').innerText =
-                `INPUT Z: ${Z.re.toFixed(1)} ${Z.im<0?'-':'+'} j${Math.abs(Z.im).toFixed(1)} ohm\n` +
+                `INPUT Z: ${Z.re.toFixed(1)} ${Z.im < 0 ? '-' : '+'} j${Math.abs(Z.im).toFixed(1)} ohm\n` +
                 `GAIN:    ${gain_dbi.toFixed(2)} dBi\n` +
-                `FIELD:   ${Math.sqrt(p_w*perf.maxGain*377/(4*Math.PI*dist*dist)).toFixed(3)} V/m`;
-        } catch(e) {
+                `FIELD:   ${Math.sqrt(p_w * perf.maxGain * 377 / (4 * Math.PI * dist * dist)).toFixed(3)} V/m`;
+        } catch (e) {
             console.error(e);
-            alert("Simulation Error: " + e.message);
+            alert('Simulation Error: ' + e.message);
         } finally {
             if (loader) loader.style.display = 'none';
         }
@@ -415,7 +478,6 @@ function updatePolarCuts(gainPattern) {
     if (!gainPattern || gainPattern.length === 0) return;
 
     const centerTheta = Math.floor(gainPattern.length / 2);
-    const centerPhi = 0;
     const eData = [];
     const hData = [];
 
@@ -425,20 +487,23 @@ function updatePolarCuts(gainPattern) {
     }
     for (let t = 0; t < gainPattern.length; t++) {
         const ang = (t / gainPattern.length) * Math.PI;
-        eData.push({ angle: ang, gain: gainPattern[t][centerPhi] });
-        eData.push({ angle: ang + Math.PI, gain: gainPattern[gainPattern.length - 1 - t][Math.floor(gainPattern[0].length/2)] });
+        eData.push({ angle: ang, gain: gainPattern[t][0] });
+        eData.push({ angle: ang + Math.PI, gain: gainPattern[gainPattern.length - 1 - t][Math.floor(gainPattern[0].length / 2)] });
     }
     ePlotter.drawPattern(eData);
     hPlotter.drawPattern(hData);
 }
 
 function startFrequencySweep() {
-    const loader = getUIElement('loader'); if (loader) loader.style.display = 'flex';
+    const loader = getUIElement('loader');
+    if (loader) loader.style.display = 'flex';
     setTimeout(() => {
-        const center = parseFloat(getUIElement('sim-freq').value), span = parseFloat(getUIElement('sweep-span').value), steps = parseInt(getUIElement('sweep-steps').value);
+        const center = parseFloat(getUIElement('sim-freq').value);
+        const span = parseFloat(getUIElement('sweep-span').value);
+        const steps = parseInt(getUIElement('sweep-steps').value);
         const results = [];
         for (let i = 0; i < steps; i++) {
-            const f = (center - span/2) + (i * span / (steps-1));
+            const f = (center - span / 2) + (i * span / (steps - 1));
             const solver = new MoMSolver(f);
             solver.add_wire([0, -0.5, 0], [0, 0.5, 0], 0.001, 11);
             solver.solve([5]);
@@ -451,25 +516,38 @@ function startFrequencySweep() {
 }
 
 function runApertureModel() {
-    const loader = getUIElement('loader'); if (loader) loader.style.display = 'flex';
+    const loader = getUIElement('loader');
+    if (loader) loader.style.display = 'flex';
     setTimeout(() => {
         try {
-            const diam = parseFloat(getUIElement('aperture-diam').value), eff = parseFloat(getUIElement('aperture-eff').value)/100, freq = parseFloat(getUIElement('sim-freq').value);
-            const lambda = 2.9979e8 / (freq * 1e6), gain = eff * Math.pow((Math.PI * diam) / lambda, 2);
+            const diam = parseFloat(getUIElement('aperture-diam').value);
+            const eff = parseFloat(getUIElement('aperture-eff').value) / 100;
+            const freq = parseFloat(getUIElement('sim-freq').value);
+            const lambda = 2.9979e8 / (freq * 1e6);
+            const gain = eff * Math.pow((Math.PI * diam) / lambda, 2);
             visualizeAperturePattern(70 * (lambda / diam));
             getUIElement('sim-results').innerText = `GAIN: ${(10 * Math.log10(gain)).toFixed(2)} dBi\nBEAM: ${(70 * (lambda / diam)).toFixed(2)} deg`;
-        } finally { if (loader) loader.style.display = 'none'; }
+        } finally {
+            if (loader) loader.style.display = 'none';
+        }
     }, 50);
 }
 
 function visualizePattern(data) {
-    if(patternMesh) scene.remove(patternMesh); if (!data || data.length === 0) return;
-    const geo = new THREE.BufferGeometry(), pos = [], cols = [];
-    for(let t=0; t<data.length; t++) {
-        for(let p=0; p<data[0].length; p++) {
-            const g = data[t][p], r = g * 3, theta = t*Math.PI/(data.length-1), phi = p*2*Math.PI/(data[0].length-1);
-            pos.push(r*Math.sin(theta)*Math.cos(phi), r*Math.cos(theta), r*Math.sin(theta)*Math.sin(phi));
-            const color = new THREE.Color(); color.setHSL((1 - Math.min(1, Math.max(10*Math.log10(g+1e-9)+40, 0)/40))*240/360, 1, 0.5);
+    if (patternMesh) scene.remove(patternMesh);
+    if (!data || data.length === 0) return;
+    const geo = new THREE.BufferGeometry();
+    const pos = [];
+    const cols = [];
+    for (let t = 0; t < data.length; t++) {
+        for (let p = 0; p < data[0].length; p++) {
+            const g = data[t][p];
+            const r = g * 3;
+            const theta = t * Math.PI / (data.length - 1);
+            const phi = p * 2 * Math.PI / (data[0].length - 1);
+            pos.push(r * Math.sin(theta) * Math.cos(phi), r * Math.cos(theta), r * Math.sin(theta) * Math.sin(phi));
+            const color = new THREE.Color();
+            color.setHSL((1 - Math.min(1, Math.max(10 * Math.log10(g + 1e-9) + 40, 0) / 40)) * 240 / 360, 1, 0.5);
             cols.push(color.r, color.g, color.b);
         }
     }
@@ -480,17 +558,19 @@ function visualizePattern(data) {
 }
 
 function visualizeAperturePattern(hpbw) {
-    const data = Array.from({length: 30}, (_, t) => Array.from({length: 60}, (_, p) => Math.exp(-0.5 * Math.pow((t*Math.PI/29)/(hpbw*Math.PI/180/2.355), 2))));
+    const data = Array.from({length: 30}, (_, t) =>
+        Array.from({length: 60}, (_, p) => Math.exp(-0.5 * Math.pow((t * Math.PI / 29) / (hpbw * Math.PI / 180 / 2.355), 2)))
+    );
     visualizePattern(data);
 }
 
 function runSystemDiagnostic() {
-    try { switchTab('wire'); runSimulation(); alert("System Check: PASS"); } catch(e) { alert("Check Fail: " + e.message); }
+    try { switchTab('wire'); runSimulation(); alert('System Check: PASS'); } catch (e) { alert('Check Fail: ' + e.message); }
 }
 
 // --- INITIALIZATION ---
 window.addEventListener('DOMContentLoaded', () => {
-    const sel = getUIElement('sim-antenna-type'); if (sel) sel.addEventListener('change', updateUIForAntennaType);
+    const sel = getUIElement('sim-antenna-type');
+    if (sel) sel.addEventListener('change', updateUIForAntennaType);
     switchTab('wire');
 });
-
