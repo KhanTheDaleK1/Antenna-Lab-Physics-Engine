@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @file simulation.js
  * @version 2.1.0-DEDUPLICATED
  * @description Core logic for the Antenna Lab Engineering Dashboard.
@@ -19,9 +19,9 @@ function switchTab(tabId) {
     const activeBtn = Array.from(document.querySelectorAll('.nav-btn')).find(b => b.getAttribute('onclick').includes(tabId));
     if (activeBtn) activeBtn.classList.add('active');
 
-    document.querySelectorAll('.tab-content').forEach(content => content.classList.add('hidden'));
-    const targetTab = document.getElementById(`tab-${tabId}`);
-    if (targetTab) targetTab.classList.remove('hidden');
+    document.querySelectorAll('.tab-content').forEach(content => {
+        content.classList.toggle('active', content.id === `tab-${tabId}`);
+    });
 
     const hudTelemetry = document.getElementById('hud-telemetry');
     const hudMath = document.getElementById('hud-math');
@@ -185,6 +185,17 @@ class SweepPlotter {
     }
 }
 
+function calcCoax() {
+    const cable = getUIElement('coax-type');
+    if (!cable) return;
+    const lossTable = { 'RG-58': 4.5, 'RG-8X': 3.5, 'LMR-400': 1.1 };
+    const base = lossTable[cable.value] || 3.0;
+    const freq = parseFloat(getUIElement('sim-freq').value || '100');
+    const lossPer100 = base * Math.sqrt(freq / 100.0);
+    const out = getUIElement('coax-result');
+    if (out) out.innerText = `LOSS: ${lossPer100.toFixed(2)} dB / 100ft`;
+}
+
 // --- PHYSICS ENGINE (MoM) ---
 
 class MoMSolver {
@@ -282,10 +293,19 @@ class MoMSolver {
 function getUIElement(id) { return document.getElementById(id); }
 
 function setMathReadout(mode) {
-    const hud = getUIElement('sim-math'); if (!hud) return;
-    hud.innerText = (mode === 'aperture') ? 
-        "G = η ⋅ (π ⋅ D / λ)²\nHPBW ≈ 70° ⋅ (λ / D)\nEIRP = Pₜₓ ⋅ G\nS = EIRP / (4π ⋅ r²)\n|E| = √(S ⋅ Z₀)" :
-        "[Z] ⋅ [I] = -[V]\nZₘₙ = jωμ₀ ∬ G(R) (dℓₘ ⋅ dℓₙ)\nG(R) = e⁻ʲᵏᴿ / (4πR)\nZₙₙ ≈ -j ⋅ Z₀ / (2π ⋅ tan(kΔ/2))\nE_θ = Σ Iₙ ⋅ eʲᵏʳ̂⋅ʳⁿ ⋅ (uₙ ⋅ θ̂)";
+    const hud = getUIElement('sim-math');
+    if (!hud) return;
+    hud.innerText = (mode === 'aperture') ?
+        "G = eta * (pi * D / lambda)^2\n" +
+        "HPBW ~= 70 * (lambda / D)\n" +
+        "EIRP = P_tx * G\n" +
+        "S = EIRP / (4 * pi * r^2)\n" +
+        "|E| = sqrt(S * Z0)" :
+        "[Z] * [I] = -[V]\n" +
+        "Z_mn = j*omega*mu0 * int int G(R) (dl_m dot dl_n)\n" +
+        "G(R) = exp(-j*k*R) / (4*pi*R)\n" +
+        "Z_nn ~= j*(Z0*k/(2*pi)) * 2*ln(delta/a)\n" +
+        "E_theta = sum I_n * exp(j*k*r_hat dot r_n) * (u_n dot theta_hat)";
 }
 
 function setColorScaleVisibility(show) { const el = getUIElement('color-scale'); if (el) el.classList.toggle('hidden', !show); }
@@ -312,7 +332,16 @@ function runSimulation() {
             let feed = null;
             if (type === 'dipole') { solver.add_wire([0, -length/2, 0], [0, length/2, 0], 0.001, 21); }
             else if (type === 'monopole') { solver.add_wire([0, 0, 0], [0, length, 0], 0.001, 21); feed = [0]; }
-            else if (type === 'yagi-uda') {
+            else if (type === 'inverted-v') {
+                const angle = parseFloat(getUIElement('sim-angle').value || '45');
+                const angleRad = angle * Math.PI / 180;
+                const halfL = length / 2;
+                const p1 = [ halfL * Math.sin(angleRad), -halfL * Math.cos(angleRad), 0 ];
+                const p2 = [ -halfL * Math.sin(angleRad), -halfL * Math.cos(angleRad), 0 ];
+                solver.add_wire(p1, [0, 0, 0], 0.001, 10);
+                solver.add_wire([0, 0, 0], p2, 0.001, 10);
+                feed = [9, 10];
+            } else if (type === 'yagi-uda') {
                 const lambda = solver.lambda_;
                 solver.add_wire([-0.25*lambda, -0.479*lambda/2, 0], [-0.25*lambda, 0.479*lambda/2, 0], 0.001, 21);
                 solver.add_wire([0, -length/2, 0], [0, length/2, 0], 0.001, 21);
@@ -324,11 +353,27 @@ function runSimulation() {
             solver.segments.forEach(s => antennaGroup.add(createLine(s.p1.toArray(), s.p2.toArray(), antennaMaterial)));
             const ep = new PolarPlotter('canvas-e-plane'), hp = new PolarPlotter('canvas-h-plane');
             const eData = [], hData = [];
-            for(let t=0; t<30; t++) eData.push({ angle: t*Math.PI/29, gain: perf.gainPattern[t][0] });
-            for(let p=0; p<60; p++) hData.push({ angle: p*2*Math.PI/59, gain: perf.gainPattern[15][p] });
-            ep.drawPattern(eData); hp.drawPattern(hData);
+            const thetaSteps = 30;
+            const phiSteps = 60;
+            const thetaMid = Math.floor(thetaSteps / 2);
+            const phi0 = 0;
+            const phi180 = Math.floor(phiSteps / 2);
+            for (let p = 0; p < phiSteps; p++) {
+                const angle = (p / (phiSteps - 1)) * 2 * Math.PI;
+                eData.push({ angle: angle, gain: perf.gainPattern[thetaMid][p] });
+            }
+            for (let t = 0; t < thetaSteps; t++) {
+                const angle = (t / (thetaSteps - 1)) * Math.PI;
+                hData.push({ angle: angle, gain: perf.gainPattern[t][phi0] });
+            }
+            for (let t = thetaSteps - 1; t >= 0; t--) {
+                const angle = Math.PI + ((thetaSteps - 1 - t) / (thetaSteps - 1)) * Math.PI;
+                hData.push({ angle: angle, gain: perf.gainPattern[t][phi180] });
+            }
+            ep.drawPattern(eData);
+            hp.drawPattern(hData);
             const Z = perf.inputImpedance, gain_dbi = 10 * Math.log10(perf.maxGain + 1e-9);
-            getUIElement('sim-results').innerText = `INPUT Z: ${Z.re.toFixed(1)} ${Z.im<0?'-':'+'} j${Math.abs(Z.im).toFixed(1)} Ω\nGAIN:    ${gain_dbi.toFixed(2)} dBi\nFIELD:   ${Math.sqrt(p_w*perf.maxGain*377/(4*Math.PI*dist*dist)).toFixed(3)} V/m @ ${dist}m`;
+            getUIElement('sim-results').innerText = `INPUT Z: ${Z.re.toFixed(1)} ${Z.im<0?'-':'+'} j${Math.abs(Z.im).toFixed(1)} ohm\nGAIN:    ${gain_dbi.toFixed(2)} dBi\nFIELD:   ${Math.sqrt(p_w*perf.maxGain*377/(4*Math.PI*dist*dist)).toFixed(3)} V/m @ ${dist}m`;
         } catch(e) { console.error(e); } finally { if (loader) loader.style.display = 'none'; }
     }, 50);
 }
@@ -358,7 +403,7 @@ function runApertureModel() {
             const diam = parseFloat(getUIElement('aperture-diam').value), eff = parseFloat(getUIElement('aperture-eff').value)/100, freq = parseFloat(getUIElement('sim-freq').value);
             const lambda = 2.9979e8 / (freq * 1e6), gain = eff * Math.pow((Math.PI * diam) / lambda, 2);
             visualizeAperturePattern(70 * (lambda / diam));
-            getUIElement('sim-results').innerText = `GAIN: ${(10 * Math.log10(gain)).toFixed(2)} dBi\nBEAM: ${(70 * (lambda / diam)).toFixed(2)}°`;
+            getUIElement('sim-results').innerText = `GAIN: ${(10 * Math.log10(gain)).toFixed(2)} dBi\nBEAM: ${(70 * (lambda / diam)).toFixed(2)} deg`;
         } finally { if (loader) loader.style.display = 'none'; }
     }, 50);
 }
@@ -394,3 +439,4 @@ window.addEventListener('DOMContentLoaded', () => {
     const sel = getUIElement('sim-antenna-type'); if (sel) sel.addEventListener('change', updateUIForAntennaType);
     switchTab('wire');
 });
+
