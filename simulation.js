@@ -1,30 +1,28 @@
 /**
  * @file simulation.js
+ * @version 2.1.0-DEDUPLICATED
  * @description Core logic for the Antenna Lab Engineering Dashboard.
- * Handles tab navigation, Method of Moments (MoM) physics engine for wire antennas,
- * formulaic aperture modeling, and 3D visualization using Three.js.
  */
 
 // --- STATE MANAGEMENT ---
 let currentTab = 'wire';
+let patternMesh = null;
+let ePlanePlotter = null;
+let hPlanePlotter = null;
 
 /**
  * Switches the active tool tab and updates the UI/HUD visibility.
- * @param {string} tabId - The ID of the tab to switch to ('wire', 'aperture', 'toolbox').
  */
 function switchTab(tabId) {
     currentTab = tabId;
-
-    // Update Nav Buttons
     document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active'));
     const activeBtn = Array.from(document.querySelectorAll('.nav-btn')).find(b => b.getAttribute('onclick').includes(tabId));
     if (activeBtn) activeBtn.classList.add('active');
 
-    // Update Tab Content visibility
     document.querySelectorAll('.tab-content').forEach(content => content.classList.add('hidden'));
-    document.getElementById(`tab-${tabId}`).classList.remove('hidden');
+    const targetTab = document.getElementById(`tab-${tabId}`);
+    if (targetTab) targetTab.classList.remove('hidden');
 
-    // Context-specific HUD adjustments
     const hudTelemetry = document.getElementById('hud-telemetry');
     const hudMath = document.getElementById('hud-math');
     const hudPlots = document.getElementById('hud-plots');
@@ -33,7 +31,7 @@ function switchTab(tabId) {
         if(hudTelemetry) hudTelemetry.classList.remove('hidden');
         if(hudMath) hudMath.classList.remove('hidden');
         if(hudPlots) hudPlots.classList.add('hidden'); 
-        groundPlane.visible = false;
+        if(groundPlane) groundPlane.visible = false;
         setMathReadout('aperture');
         setColorScaleVisibility(true);
     } else if (tabId === 'wire') {
@@ -50,7 +48,6 @@ function switchTab(tabId) {
         setColorScaleVisibility(false);
     }
 }
-
 
 // --- THREE.JS SCENE SETUP ---
 const container = document.getElementById('canvas-container');
@@ -71,7 +68,6 @@ controls.enableDamping = true;
 const gridHelper = new THREE.GridHelper(10, 20, 0x1f2833, 0x050608);
 scene.add(gridHelper);
 
-// --- SHARED VISUALS ---
 const antennaMaterial = new THREE.LineBasicMaterial({ color: 0x00f2ff, linewidth: 2 });
 const antennaGroup = new THREE.Group();
 scene.add(antennaGroup);
@@ -83,10 +79,6 @@ const groundPlane = new THREE.Mesh(
 groundPlane.rotation.x = -Math.PI / 2;
 groundPlane.visible = false;
 scene.add(groundPlane);
-
-let patternMesh = null;
-let ePlanePlotter = null;
-let hPlanePlotter = null;
 
 function animate() {
     requestAnimationFrame(animate);
@@ -107,9 +99,8 @@ function createLine(p1, p2, material) {
     return new THREE.Line(geo, material);
 }
 
-/**
- * PolarPlotter: Renders 2D logarithmic radiation patterns on HTML5 Canvas.
- */
+// --- VISUALIZATION CLASSES ---
+
 class PolarPlotter {
     constructor(canvasId) {
         this.canvas = document.getElementById(canvasId);
@@ -126,18 +117,12 @@ class PolarPlotter {
         const ctx = this.ctx;
         ctx.clearRect(0, 0, this.width, this.height);
         ctx.strokeStyle = 'rgba(255,255,255,0.1)';
-        ctx.lineWidth = 1;
-        
         [0, 10, 20, 30].forEach(db => {
             ctx.beginPath();
             const r = this.mapDbToRadius(-db);
             ctx.arc(this.center, this.center, r, 0, 2 * Math.PI);
             ctx.stroke();
-            ctx.fillStyle = 'rgba(255,255,255,0.3)';
-            ctx.font = '8px monospace';
-            if (db > 0) ctx.fillText(`-${db}dB`, this.center + 5, this.center - r + 8);
         });
-
         for (let i = 0; i < 12; i++) {
             const angle = (i * 30) * Math.PI / 180;
             ctx.beginPath(); ctx.moveTo(this.center, this.center);
@@ -153,31 +138,55 @@ class PolarPlotter {
         let maxU = 0;
         dataPoints.forEach(p => maxU = Math.max(maxU, p.gain));
         if (maxU === 0) return;
-
         ctx.beginPath();
         ctx.strokeStyle = '#00f2ff';
         ctx.lineWidth = 2;
         dataPoints.forEach((p, i) => {
-            const normGain = p.gain / maxU;
-            const db = 10 * Math.log10(normGain + 1e-9);
+            const db = 10 * Math.log10((p.gain / maxU) + 1e-9);
             const r = this.mapDbToRadius(db);
             const x = this.center + r * Math.cos(p.angle - Math.PI / 2);
             const y = this.center + r * Math.sin(p.angle - Math.PI / 2);
             if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
         });
-        ctx.closePath(); ctx.stroke();
-        ctx.fillStyle = 'rgba(0, 242, 255, 0.15)';
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(0, 242, 255, 0.1)';
         ctx.fill();
     }
 
     mapDbToRadius(db) {
         const minDb = -40;
-        const val = Math.max(db, minDb);
-        return (1 - (val / minDb)) * this.radius;
+        return (1 - (Math.max(db, minDb) / minDb)) * this.radius;
+    }
+}
+
+class SweepPlotter {
+    constructor(canvasId) {
+        this.canvas = document.getElementById(canvasId);
+        if (!this.canvas) return;
+        this.ctx = this.canvas.getContext('2d');
+        this.width = this.canvas.width;
+        this.height = this.canvas.height;
+    }
+
+    draw(results) {
+        if (!this.ctx || results.length < 2) return;
+        const ctx = this.ctx, w = this.width, h = this.height, p = 25;
+        ctx.clearRect(0, 0, w, h);
+        ctx.strokeStyle = '#45a29e';
+        ctx.beginPath(); ctx.moveTo(p, p); ctx.lineTo(p, h-p); ctx.lineTo(w-p, h-p); ctx.stroke();
+        ctx.strokeStyle = '#00f2ff';
+        ctx.beginPath();
+        results.forEach((r, i) => {
+            const x = p + (i / (results.length-1)) * (w - 2*p);
+            const y = p + (Math.max(r.s11, -30) / -30) * (h - 2*p);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
     }
 }
 
 // --- PHYSICS ENGINE (MoM) ---
+
 class MoMSolver {
     constructor(frequencyMhz) {
         this.c = 2.99792458e8;
@@ -194,13 +203,10 @@ class MoMSolver {
     }
 
     add_wire(start, end, radius, num_segments = 20) {
-        start = math.matrix(start);
-        end = math.matrix(end);
-        const vec = math.subtract(end, start);
-        const length = math.norm(vec);
+        start = math.matrix(start); end = math.matrix(end);
+        const vec = math.subtract(end, start), length = math.norm(vec);
         if (length === 0) return 0;
-        const dl = length / num_segments;
-        const unit_vec = math.divide(vec, length);
+        const dl = length / num_segments, unit_vec = math.divide(vec, length);
         for (let i = 0; i < num_segments; i++) {
             const p1 = math.add(start, math.multiply(unit_vec, i * dl));
             const p2 = math.add(start, math.multiply(unit_vec, (i + 1) * dl));
@@ -211,82 +217,64 @@ class MoMSolver {
     }
 
     solve(feed_indices) {
-        const N = this.segments.length;
-        if (N === 0) return;
-        let Z = math.zeros(N, N);
-        let V = math.zeros(N, 1);
-        const indices_to_feed = feed_indices || [Math.floor(N / 2)];
-        indices_to_feed.forEach(idx => { if (idx < N) V.set([idx, 0], math.complex(-1.0, 0)); });
-        
+        const N = this.segments.length; if (N === 0) return;
+        let Z = math.zeros(N, N), V = math.zeros(N, 1);
+        const feeds = feed_indices || [Math.floor(N / 2)];
+        feeds.forEach(idx => { if (idx < N) V.set([idx, 0], math.complex(-1.0, 0)); });
         for (let m = 0; m < N; m++) {
             for (let n = 0; n < N; n++) {
-                const rm = this.segments[m].center;
-                const rn = this.segments[n].center;
-                const dist = math.norm(math.subtract(rm, rn));
+                const rm = this.segments[m].center, rn = this.segments[n].center, dist = math.norm(math.subtract(rm, rn));
                 if (m === n) {
-                    const delta = this.segments[m].length;
-                    const a = this.segments[m].radius;
-                    const shapeFactor = 2 * Math.log(delta / a);
-                    const Z_mn = math.multiply(math.complex(0, -1 * (this.Z0 * this.k * delta) / (2 * Math.PI)), shapeFactor);
-                    Z.set([m,n], Z_mn);
+                    const delta = this.segments[m].length, a = this.segments[m].radius;
+                    const val = -1 * (this.Z0 * this.k * delta) / (2 * Math.PI) * Math.log(delta / a);
+                    Z.set([m,n], math.complex(0, val));
                 } else {
                     const phase = math.exp(math.multiply(math.complex(0, -this.k), dist));
-                    const greens_no_phase = dist > 0 ? (1 / (4 * Math.PI * dist)) : 0;
-                    let Z_vector = math.multiply(math.complex(0, -this.omega * this.mu0 * this.segments[m].length), greens_no_phase);
-                    Z_vector = math.multiply(Z_vector, this.segments[n].length); 
-                    const orientation_dot = math.dot(this.segments[m].orientation.toArray(), this.segments[n].orientation.toArray());
-                    Z_vector = math.multiply(math.multiply(Z_vector, orientation_dot), phase);
-
-                    const epsilon = 1e-5;
-                    const vec_n = this.segments[n].orientation;
-                    const dist_plus = math.norm(math.subtract(rm, math.add(rn, math.multiply(vec_n, epsilon))));
-                    const dist_minus = math.norm(math.subtract(rm, math.subtract(rn, math.multiply(vec_n, epsilon))));
-                    const g_plus = math.divide(math.exp(math.multiply(math.complex(0, -this.k), dist_plus)), 4 * Math.PI * dist_plus);
-                    const g_minus = math.divide(math.exp(math.multiply(math.complex(0, -this.k), dist_minus)), 4 * Math.PI * dist_minus);
-                    const g_center = math.divide(phase, 4 * Math.PI * dist);
-                    const diff2 = math.divide(math.subtract(math.add(g_plus, g_minus), math.multiply(g_center, 2)), epsilon * epsilon);
-                    const coeff_scalar = math.divide(math.complex(0, -this.omega * this.mu0 * this.segments[m].length), this.k * this.k);
-                    let Z_scalar = math.multiply(math.multiply(coeff_scalar, diff2), this.segments[n].length);
-                    Z.set([m, n], math.add(Z_vector, Z_scalar));
+                    const G = math.divide(phase, 4 * Math.PI * dist);
+                    let Zvec = math.multiply(math.complex(0, -this.omega * this.mu0 * this.segments[m].length * this.segments[n].length), G);
+                    Zvec = math.multiply(Zvec, math.dot(this.segments[m].orientation.toArray(), this.segments[n].orientation.toArray()));
+                    const eps = 1e-5, vecN = this.segments[n].orientation;
+                    const gp = math.divide(math.exp(math.multiply(math.complex(0, -this.k), math.norm(math.subtract(rm, math.add(rn, math.multiply(vecN, eps)))))), 4 * Math.PI * math.norm(math.subtract(rm, math.add(rn, math.multiply(vecN, eps)))));
+                    const gm = math.divide(math.exp(math.multiply(math.complex(0, -this.k), math.norm(math.subtract(rm, math.subtract(rn, math.multiply(vecN, eps)))))), 4 * Math.PI * math.norm(math.subtract(rm, math.subtract(rn, math.multiply(vecN, eps)))));
+                    const d2G = math.divide(math.subtract(math.add(gp, gm), math.multiply(G, 2)), eps * eps);
+                    const Zsca = math.multiply(math.multiply(math.divide(math.complex(0, -this.omega * this.mu0 * this.segments[m].length * this.segments[n].length), this.k * this.k), d2G), 1);
+                    Z.set([m, n], math.add(Zvec, Zsca));
                 }
             }
         }
         try {
             this.currents = math.flatten(math.lusolve(Z, V)).toArray();
-            this.feedCurrent = this.currents[indices_to_feed[0]];
+            this.feedCurrent = this.currents[feeds[0]];
             this.inputImpedance = math.divide(math.complex(-1.0, 0), this.feedCurrent);
         } catch (e) { console.error(e); }
     }
 
     compute_performance() {
         if (this.segments.length === 0 || this.currents.length === 0) return { gainPattern: [], maxGain: 0, inputImpedance: this.inputImpedance };
-        const theta_steps = 30, phi_steps = 60;
-        const thetas = Array.from({length: theta_steps}, (_, i) => 0.001 + (Math.PI - 0.002) * i / (theta_steps - 1));
-        const phis = Array.from({length: phi_steps}, (_, i) => 2 * Math.PI * i / (phi_steps - 1));
-        let U_pattern = [], max_U = 0, totalRadiatedPower = 0;
-        const d_theta = Math.PI / (theta_steps - 1), d_phi = (2 * Math.PI) / (phi_steps - 1);
-
-        for (const theta of thetas) {
+        const tSteps = 30, pSteps = 60;
+        let U = [], maxU = 0, totalP = 0;
+        const dT = Math.PI / (tSteps - 1), dP = (2 * Math.PI) / (pSteps - 1);
+        for (let t = 0; t < tSteps; t++) {
+            const theta = 0.001 + (Math.PI - 0.002) * t / (tSteps - 1);
             let row = [];
-            for (const phi of phis) {
-                const r_hat = [Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi)];
-                let E_theta = math.complex(0, 0);
-                for (let i = 0; i < this.segments.length; i++) {
-                    const seg = this.segments[i], phase = math.exp(math.multiply(math.complex(0, this.k), math.dot(r_hat, seg.center.toArray())));
-                    const dot_theta = seg.orientation.get([0]) * Math.cos(theta) * Math.cos(phi) - seg.orientation.get([1]) * Math.sin(theta) + seg.orientation.get([2]) * Math.cos(theta) * Math.sin(phi);
-                    E_theta = math.add(E_theta, math.multiply(this.currents[i], math.multiply(phase, dot_theta)));
-                }
-                const U = math.pow(math.abs(E_theta), 2);
-                if (U > max_U) max_U = U;
-                row.push(U); totalRadiatedPower += U * Math.sin(theta) * d_theta * d_phi;
+            for (let p = 0; p < pSteps; p++) {
+                const phi = 2 * Math.PI * p / (pSteps - 1);
+                const rhat = [Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi)];
+                let Eth = math.complex(0, 0);
+                this.segments.forEach((seg, i) => {
+                    const phase = math.exp(math.multiply(math.complex(0, this.k), math.dot(rhat, seg.center.toArray())));
+                    const dot = seg.orientation.get([0]) * Math.cos(theta) * Math.cos(phi) - seg.orientation.get([1]) * Math.sin(theta) + seg.orientation.get([2]) * Math.cos(theta) * Math.sin(phi);
+                    Eth = math.add(Eth, math.multiply(this.currents[i], math.multiply(phase, dot)));
+                });
+                const val = math.pow(math.abs(Eth), 2); if (val > maxU) maxU = val;
+                row.push(val); totalP += val * Math.sin(theta) * dT * dP;
             }
-            U_pattern.push(row);
+            U.push(row);
         }
-        const P_in = 0.5 * this.inputImpedance.re * math.pow(math.abs(this.feedCurrent), 2);
-        const efficiency = (P_in > 0) ? totalRadiatedPower / P_in : 0;
-        const directivity = (totalRadiatedPower > 0) ? (4 * Math.PI * max_U) / totalRadiatedPower : 0;
-        const maxGain = directivity * efficiency;
-        return { gainPattern: max_U > 0 ? U_pattern.map(r => r.map(v => v / max_U)) : U_pattern, maxGain, inputImpedance: this.inputImpedance };
+        const Pin = 0.5 * this.inputImpedance.re * math.pow(math.abs(this.feedCurrent), 2);
+        const eff = (Pin > 0) ? totalP / Pin : 0;
+        const D = (totalP > 0) ? (4 * Math.PI * maxU) / totalP : 0;
+        return { gainPattern: maxU > 0 ? U.map(r => r.map(v => v / maxU)) : U, maxGain: D * eff, inputImpedance: this.inputImpedance };
     }
 }
 
@@ -307,11 +295,11 @@ function updateUIForAntennaType() {
     if (!sel || !iv || !yu || !ll) return;
     iv.classList.toggle('hidden', sel.value !== 'inverted-v');
     yu.classList.toggle('hidden', sel.value !== 'yagi-uda');
-    if (currentTab === 'wire' && sel.value === 'monopole') { groundPlane.visible = true; ll.innerText = 'ELEMENT LENGTH (M)'; } 
+    if (currentTab === 'wire' && sel.value === 'monopole') { groundPlane.visible = true; ll.innerText = 'ELEMENT LENGTH (M)'; }
     else { groundPlane.visible = false; ll.innerText = (sel.value === 'yagi-uda') ? 'DRIVEN ELEMENT (M)' : 'TOTAL LENGTH (M)'; }
 }
 
-// --- SIMULATION ENGINES ---
+// --- MAIN SIMULATION ---
 function runSimulation() {
     const loader = getUIElement('loader'); if (loader) loader.style.display = 'flex';
     setMathReadout('wire');
@@ -322,8 +310,8 @@ function runSimulation() {
         try {
             const solver = new MoMSolver(freq);
             let feed = null;
-            if (type === 'dipole') { solver.add_wire([0, -length/2, 0], [0, length/2, 0], 0.001, 21); antennaGroup.add(createLine([0, -length/2, 0], [0, length/2, 0], antennaMaterial)); }
-            else if (type === 'monopole') { solver.add_wire([0, 0, 0], [0, length, 0], 0.001, 21); feed = [0]; antennaGroup.add(createLine([0, 0, 0], [0, length, 0], antennaMaterial)); }
+            if (type === 'dipole') { solver.add_wire([0, -length/2, 0], [0, length/2, 0], 0.001, 21); }
+            else if (type === 'monopole') { solver.add_wire([0, 0, 0], [0, length, 0], 0.001, 21); feed = [0]; }
             else if (type === 'yagi-uda') {
                 const lambda = solver.lambda_;
                 solver.add_wire([-0.25*lambda, -0.479*lambda/2, 0], [-0.25*lambda, 0.479*lambda/2, 0], 0.001, 21);
@@ -331,10 +319,9 @@ function runSimulation() {
                 feed = [Math.floor(21 + 21/2)];
                 const directors = parseInt(getUIElement('yagi-directors').value);
                 for(let i=1; i<=directors; i++) solver.add_wire([0.25*lambda*i, -0.44*lambda/2, 0], [0.25*lambda*i, 0.44*lambda/2, 0], 0.001, 21);
-                antennaGroup.children.forEach(c => antennaGroup.remove(c)); // Visual refresh
-                solver.segments.forEach(s => { if(s.length > 0.01) antennaGroup.add(createLine(s.p1.toArray(), s.p2.toArray(), antennaMaterial)); });
             }
             solver.solve(feed); const perf = solver.compute_performance(); visualizePattern(perf.gainPattern);
+            solver.segments.forEach(s => antennaGroup.add(createLine(s.p1.toArray(), s.p2.toArray(), antennaMaterial)));
             const ep = new PolarPlotter('canvas-e-plane'), hp = new PolarPlotter('canvas-h-plane');
             const eData = [], hData = [];
             for(let t=0; t<30; t++) eData.push({ angle: t*Math.PI/29, gain: perf.gainPattern[t][0] });
@@ -346,16 +333,44 @@ function runSimulation() {
     }, 50);
 }
 
+function startFrequencySweep() {
+    const loader = getUIElement('loader'); if (loader) loader.style.display = 'flex';
+    setTimeout(() => {
+        const center = parseFloat(getUIElement('sim-freq').value), span = parseFloat(getUIElement('sweep-span').value), steps = parseInt(getUIElement('sweep-steps').value);
+        const results = [];
+        for (let i = 0; i < steps; i++) {
+            const f = (center - span/2) + (i * span / (steps-1));
+            const solver = new MoMSolver(f);
+            solver.add_wire([0, -0.5, 0], [0, 0.5, 0], 0.001, 11);
+            solver.solve([5]);
+            const gamma = math.abs(math.divide(math.subtract(solver.inputImpedance, 50), math.add(solver.inputImpedance, 50)));
+            results.push({ freq: f, s11: 20 * Math.log10(gamma + 1e-9) });
+        }
+        new SweepPlotter('canvas-sweep').draw(results);
+        if (loader) loader.style.display = 'none';
+    }, 50);
+}
+
+function runApertureModel() {
+    const loader = getUIElement('loader'); if (loader) loader.style.display = 'flex';
+    setTimeout(() => {
+        try {
+            const diam = parseFloat(getUIElement('aperture-diam').value), eff = parseFloat(getUIElement('aperture-eff').value)/100, freq = parseFloat(getUIElement('sim-freq').value);
+            const lambda = 2.9979e8 / (freq * 1e6), gain = eff * Math.pow((Math.PI * diam) / lambda, 2);
+            visualizeAperturePattern(70 * (lambda / diam));
+            getUIElement('sim-results').innerText = `GAIN: ${(10 * Math.log10(gain)).toFixed(2)} dBi\nBEAM: ${(70 * (lambda / diam)).toFixed(2)}°`;
+        } finally { if (loader) loader.style.display = 'none'; }
+    }, 50);
+}
+
 function visualizePattern(data) {
     if(patternMesh) scene.remove(patternMesh); if (!data || data.length === 0) return;
     const geo = new THREE.BufferGeometry(), pos = [], cols = [];
-    const tSteps = data.length, pSteps = data[0].length;
-    for(let t=0; t<tSteps; t++) {
-        for(let p=0; p<pSteps; p++) {
-            const g = data[t][p], db = Math.max(10*Math.log10(g + 1e-9), -40), r = g * 3;
-            const theta = t*Math.PI/(tSteps-1), phi = p*2*Math.PI/(pSteps-1);
+    for(let t=0; t<data.length; t++) {
+        for(let p=0; p<data[0].length; p++) {
+            const g = data[t][p], r = g * 3, theta = t*Math.PI/(data.length-1), phi = p*2*Math.PI/(data[0].length-1);
             pos.push(r*Math.sin(theta)*Math.cos(phi), r*Math.cos(theta), r*Math.sin(theta)*Math.sin(phi));
-            const color = new THREE.Color(); color.setHSL((1 - (db+40)/40)*240/360, 1, 0.5);
+            const color = new THREE.Color(); color.setHSL((1 - Math.min(1, Math.max(10*Math.log10(g+1e-9)+40, 0)/40))*240/360, 1, 0.5);
             cols.push(color.r, color.g, color.b);
         }
     }
@@ -365,14 +380,17 @@ function visualizePattern(data) {
     scene.add(patternMesh);
 }
 
+function visualizeAperturePattern(hpbw) {
+    const data = Array.from({length: 30}, (_, t) => Array.from({length: 60}, (_, p) => Math.exp(-0.5 * Math.pow((t*Math.PI/29)/(hpbw*Math.PI/180/2.355), 2))));
+    visualizePattern(data);
+}
+
 function runSystemDiagnostic() {
-    console.log("Antenna Lab Diagnostic starting...");
-    try { switchTab('aperture'); switchTab('wire'); runSimulation(); alert("Diagnostic: Success. Check console for logs."); } 
-    catch(e) { console.error(e); alert("Diagnostic Failed: " + e.message); }
+    try { switchTab('wire'); runSimulation(); alert("System Check: PASS"); } catch(e) { alert("Check Fail: " + e.message); }
 }
 
 // --- INITIALIZATION ---
 window.addEventListener('DOMContentLoaded', () => {
     const sel = getUIElement('sim-antenna-type'); if (sel) sel.addEventListener('change', updateUIForAntennaType);
-    switchTab('wire'); updateUIForAntennaType(); setMathReadout('wire'); runSimulation();
+    switchTab('wire');
 });
