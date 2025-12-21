@@ -235,7 +235,7 @@ class MoMSolver {
             this.currents = math.flatten(math.lusolve(Z, V)).toArray();
             const feed_idx = indices_to_feed[0];
             this.feedCurrent = this.currents[feed_idx];
-            this.inputImpedance = math.divide(math.complex(1.0, 0), this.feedCurrent);
+            this.inputImpedance = math.divide(math.complex(-1.0, 0), this.feedCurrent);
         } catch (e) {
             console.error("Matrix solve failed:", e);
             this.currents = Array(N).fill(math.complex(0, 0));
