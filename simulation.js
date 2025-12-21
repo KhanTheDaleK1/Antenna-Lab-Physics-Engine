@@ -141,8 +141,8 @@ class MoMSolver {
         const N = this.segments.length;
         if (N === 0) return;
 
-        let Z = math.zeros(N, N, 'complex');
-        let V = math.zeros(N, 1, 'complex');
+        let Z = math.zeros(N, N);
+        let V = math.zeros(N, 1);
 
         const indices_to_feed = feed_indices || [Math.floor(N / 2)];
         indices_to_feed.forEach(idx => {
