@@ -17,191 +17,154 @@
 <div id="ui-sidebar">
     <div class="brand-header">
         <h1>ANTENNA LAB</h1>
-        <div class="system-status">SYSTEM: ONLINE</div>
+        <div class="system-status">SOLVER ENGINE: ACTIVE</div>
     </div>
 
-    <!-- Navigation Tabs -->
     <nav class="main-nav">
         <button class="nav-btn active" onclick="switchTab('wire')">WIRE SIM</button>
         <button class="nav-btn" onclick="switchTab('aperture')">APERTURE</button>
         <button class="nav-btn" onclick="switchTab('toolbox')">TOOLBOX</button>
     </nav>
 
-    <!-- TAB 1: WIRE SIMULATION (MoM) -->
+    <!-- TAB 1: WIRE SIMULATION -->
     <div id="tab-wire" class="tab-content active">
-        <div class="control-panel">
-            <h3>CONFIGURATION</h3>
-            <div class="input-group">
-                <label>TYPE</label>
+        <div class="control-group">
+            <h3>DESIGN GEOMETRY</h3>
+            <div class="input-row">
+                <label>Antenna Type</label>
                 <select id="sim-antenna-type">
-                    <option value="dipole">Dipole</option>
-                    <option value="monopole">Monopole (Ground)</option>
-                    <option value="inverted-v">Inverted V</option>
-                    <option value="yagi-uda">Yagi-Uda</option>
+                    <option value="dipole">Resonant Dipole</option>
+                    <option value="monopole">Ground Monopole</option>
+                    <option value="inverted-v">Inverted V-Beam</option>
+                    <option value="yagi-uda">Yagi-Uda Array</option>
                 </select>
             </div>
-            
-            <div class="input-group">
-                <label>FREQUENCY (MHz)</label>
+            <div class="input-row">
+                <label>Center Frequency (MHz)</label>
                 <input type="number" id="sim-freq" value="145.0">
             </div>
-
-            <div class="input-group">
-                <label id="sim-len-label">LENGTH (M)</label>
+            <div class="input-row">
+                <label id="sim-len-label">Driven Element (M)</label>
                 <input type="number" id="sim-len" value="1.0">
             </div>
 
-            <!-- Context-Aware Inputs -->
-            <div id="inverted-v-controls" class="context-controls" style="display: none;">
-                <div class="input-group">
-                    <label>ANGLE (DEG)</label>
+            <!-- Dynamic Controls -->
+            <div id="inverted-v-controls" class="hidden">
+                <div class="input-row">
+                    <label>Aperture Angle (°)</label>
                     <input type="number" id="sim-angle" value="45">
                 </div>
             </div>
-            <div id="yagi-uda-controls" class="context-controls" style="display: none;">
-                <div class="input-group">
-                    <label>DIRECTORS</label>
+            <div id="yagi-uda-controls" class="hidden">
+                <div class="input-row">
+                    <label>Parasitic Directors</label>
                     <input type="number" id="yagi-directors" value="3" min="0" max="20">
                 </div>
             </div>
+        </div>
 
+        <div class="control-group">
             <h3>ENVIRONMENT</h3>
-            <div class="input-group">
-                <label>POWER (W)</label>
+            <div class="input-row">
+                <label>TX Power (Watts)</label>
                 <input type="number" id="sim-power" value="10">
             </div>
-            <div class="input-group">
-                <label>TARGET DISTANCE (M)</label>
+            <div class="input-row">
+                <label>Target Distance (M)</label>
                 <input type="number" id="sim-dist" value="1000">
             </div>
-
-            <button class="action-btn" onclick="runSimulation()">RUN SIMULATION</button>
-            
-            <hr class="panel-divider">
-            
-            <h3>FREQUENCY SWEEP</h3>
-            <div class="input-group">
-                <label>SPAN (MHz)</label>
-                <input type="number" id="sweep-span" value="20">
-            </div>
-            <div class="input-group">
-                <label>STEPS</label>
-                <input type="number" id="sweep-steps" value="21" min="5" max="51">
-            </div>
-            <button class="action-btn" onclick="startFrequencySweep()">RUN SWEEP</button>
-        </div>
-        
-        <div class="hud-panel" style="margin-top: 20px; pointer-events: auto;">
-            <h4>S11 / RETURN LOSS (dB)</h4>
-            <canvas id="canvas-sweep" width="300" height="150" style="background: rgba(0,0,0,0.3); width: 100%; height: 120px; border-radius: 4px;"></canvas>
+            <button class="action-btn" onclick="runSimulation()">Solve Physics</button>
         </div>
 
-        <div class="hud-panel" style="margin-top: 20px; pointer-events: auto;">
-            <h4>2D RADIATION CUTS</h4>
-            <div style="display: flex; gap: 10px; justify-content: center;">
-                <div style="text-align: center;">
-                    <div style="font-size: 0.8em; color: #66fcf1; margin-bottom: 5px;">E-PLANE (XZ)</div>
-                    <canvas id="canvas-e-plane" width="250" height="250" style="background: rgba(0,0,0,0.3); border-radius: 50%;"></canvas>
+        <div class="control-group">
+            <h3>ANALYSIS SWEEP</h3>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+                <div class="input-row" style="margin-bottom: 0;">
+                    <label>Span (MHz)</label>
+                    <input type="number" id="sweep-span" value="20">
                 </div>
-                <div style="text-align: center;">
-                    <div style="font-size: 0.8em; color: #66fcf1; margin-bottom: 5px;">H-PLANE (XY)</div>
-                    <canvas id="canvas-h-plane" width="250" height="250" style="background: rgba(0,0,0,0.3); border-radius: 50%;"></canvas>
+                <div class="input-row" style="margin-bottom: 0;">
+                    <label>Steps</label>
+                    <input type="number" id="sweep-steps" value="21">
                 </div>
             </div>
+            <button class="action-btn" style="background: #00a2ff;" onclick="startFrequencySweep()">Run Bandwidth Sweep</button>
         </div>
     </div>
 
-    <!-- TAB 2: APERTURE MODELER -->
+    <!-- TAB 2: APERTURE -->
     <div id="tab-aperture" class="tab-content">
-        <div class="control-panel">
-            <h3>DISH PARAMETERS</h3>
-            <div class="input-group">
-                <label>TYPE</label>
-                <select id="aperture-type">
-                    <option value="parabolic-dish">Parabolic Dish</option>
-                </select>
-            </div>
-            <div class="input-group">
-                <label>DIAMETER (M)</label>
+        <div class="control-group">
+            <h3>PARABOLIC DISH</h3>
+            <div class="input-row">
+                <label>Reflector Diameter (M)</label>
                 <input type="number" id="aperture-diam" value="2.4">
             </div>
-            <div class="input-group">
-                <label>EFFICIENCY (%)</label>
-                <input type="number" id="aperture-eff" value="65" min="1" max="100">
+            <div class="input-row">
+                <label>Illumination Efficiency (%)</label>
+                <input type="number" id="aperture-eff" value="65">
             </div>
-            <button class="action-btn" onclick="runApertureModel()">CALCULATE</button>
+            <button class="action-btn" onclick="runApertureModel()">Compute Gain</button>
         </div>
     </div>
 
-    <!-- TAB 3: RF TOOLBOX -->
+    <!-- TAB 3: TOOLBOX -->
     <div id="tab-toolbox" class="tab-content">
-        <div class="control-panel">
+        <div class="control-group">
             <h3>COAX LOSS</h3>
-            <div class="input-group">
-                <label>CABLE</label>
+            <div class="input-row">
                 <select id="coax-type">
                     <option value="RG-58">RG-58 (Standard)</option>
                     <option value="RG-8X">RG-8X (Mini-8)</option>
                     <option value="LMR-400">LMR-400 (Low Loss)</option>
                 </select>
             </div>
-            <div class="input-group">
-                <label>FREQ (MHz)</label>
-                <input type="number" id="coax-freq" value="145">
-            </div>
-            <div class="input-group">
-                <label>LENGTH (FT)</label>
-                <input type="number" id="coax-len" value="50">
-            </div>
-            <button class="action-btn" onclick="calcCoax()">CALC LOSS</button>
-            <div id="coax-result" class="result-box"></div>
-
-            <hr class="panel-divider">
-
-            <h3>DIPOLE TUNER</h3>
-            <div class="input-group">
-                <label>TARGET FREQ (MHz)</label>
-                <input type="number" id="dipole-freq" value="145">
-            </div>
-            <button class="action-btn" onclick="calcDipole()">CALC LENGTHS</button>
-            <div id="dipole-result" class="result-box"></div>
+            <button class="action-btn" onclick="calcCoax()">Analyze Cable</button>
+            <div id="coax-result" class="readout-unit" style="margin-top: 10px;"></div>
         </div>
     </div>
 </div>
 
-<!-- MAIN VIEWPORT -->
 <div id="viewport">
     <div id="canvas-container"></div>
     
-    <!-- HUD OVERLAY -->
-    <div id="hud-overlay">
-        <div class="hud-panel left">
-            <div class="hud-section">
-                <h4>TELEMETRY</h4>
-                <div id="sim-results" class="hud-readout">NO DATA</div>
-            </div>
-            <div class="hud-section">
-                <h4>MODEL MATH</h4>
-                <div id="sim-math" class="hud-readout hud-math">NO DATA</div>
-            </div>
+    <!-- HUD OVERLAYS -->
+    <div id="hud-telemetry" class="hud-glass">
+        <h4>INSTRUMENT TELEMETRY</h4>
+        <div id="sim-results" class="readout-unit">WAITING FOR SOLVER...</div>
+    </div>
+
+    <div id="hud-math" class="hud-glass">
+        <h4>KERNEL FORMULATION</h4>
+        <div id="sim-math" class="math-symbolic">NO DATA</div>
+    </div>
+
+    <div id="hud-plots" class="hud-glass">
+        <div class="plot-container">
+            <div class="plot-label">E-PLANE (XZ)</div>
+            <canvas id="canvas-e-plane" width="200" height="200"></canvas>
         </div>
-        <div class="hud-panel right" id="aperture-hud" style="display:none">
-            <h4>APERTURE DATA</h4>
-            <div id="aperture-results" class="hud-readout">NO DATA</div>
+        <div class="plot-container">
+            <div class="plot-label">H-PLANE (XY)</div>
+            <canvas id="canvas-h-plane" width="200" height="200"></canvas>
+        </div>
+        <div class="plot-container">
+            <div class="plot-label">S11 BANDWIDTH (dB)</div>
+            <canvas id="canvas-sweep" width="300" height="150"></canvas>
         </div>
     </div>
 
     <div id="loader">
         <div class="spinner"></div>
-        <div class="loading-text">PROCESSING PHYSICS...</div>
+        <div style="margin-top: 15px; color: #00f2ff; font-size: 0.8rem; letter-spacing: 2px;">SOLVING MAXWELL EQUATIONS...</div>
     </div>
 
-    <div id="color-scale" aria-hidden="true">
-        <div class="color-scale-title">FIELD STRENGTH (dB)</div>
+    <div id="color-scale">
+        <div class="color-scale-labels"><span>FIELD MAGNITUDE (dB)</span></div>
         <div class="color-scale-bar"></div>
         <div class="color-scale-labels">
             <span id="color-scale-max">0 dB</span>
-            <span id="color-scale-min">-30 dB</span>
+            <span id="color-scale-min">-40 dB</span>
         </div>
     </div>
 </div>
