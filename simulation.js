@@ -171,7 +171,8 @@ class MoMSolver {
                 if (m === n) {
                     const a = this.segments[m].radius;
                     const l = this.segments[m].length;
-                    Z.set([m,n], math.multiply(math.complex(0, (this.Z0 * this.k * l) / (2*Math.PI)), (math.log(l/a)-1)));
+                    const shapeFactor = math.log(l / a);
+                    Z.set([m,n], math.multiply(math.complex(0, (this.Z0 * this.k * l) / (2*Math.PI)), shapeFactor));
                 } else {
                     const phase = math.exp(math.multiply(math.complex(0, -this.k), dist));
                     const greens = dist > 0 ? math.divide(phase, (4 * Math.PI * dist)) : 0;
