@@ -1335,10 +1335,21 @@ class RWGSolver {
 }
 
 // --- INITIALIZATION ---
-switchTab('wire');
-updateUIForAntennaType();
-setMathReadout('wire');
-setColorScaleVisibility(true);
+window.addEventListener('DOMContentLoaded', () => {
+    // Re-verify global UI references after DOM load
+    const initUI = () => {
+        switchTab('wire');
+        updateUIForAntennaType();
+        setMathReadout('wire');
+        setColorScaleVisibility(true);
+        
+        // Trigger initial simulation so the user doesn't see "NO DATA"
+        console.log("Antenna Lab: Bootstrapping initial physics solve...");
+        runSimulation();
+    };
+
+    initUI();
+});
 
 function setMobileClass() {
     const ua = navigator.userAgent || '';
