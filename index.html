@@ -38,6 +38,7 @@
             <option value="dipole">Dipole</option>
             <option value="monopole">Monopole (Ground Plane)</option>
             <option value="inverted-v">Inverted V</option>
+            <option value="yagi-uda">Yagi-Uda</option>
         </select>
         <label id="sim-len-label">TOTAL LENGTH (M)</label>
         <input type="number" id="sim-len" value="1.0">
@@ -46,6 +47,10 @@
         <div id="inverted-v-controls" style="display: none;">
             <label>INVERTED V ANGLE (DEGREES FROM VERTICAL)</label>
             <input type="number" id="sim-angle" value="45">
+        </div>
+        <div id="yagi-uda-controls" style="display: none;">
+            <label>NUMBER OF DIRECTORS</label>
+            <input type="number" id="yagi-directors" value="3" min="0" max="20">
         </div>
         <button onclick="runSimulation()">RUN SOLVER (MoM)</button>
     </div>
@@ -275,18 +280,17 @@
     // --- UI INTERACTIVITY ---
     const antennaTypeSelector = document.getElementById('sim-antenna-type');
     const invertedVControls = document.getElementById('inverted-v-controls');
+    const yagiUdaControls = document.getElementById('yagi-uda-controls');
     const lengthLabel = document.getElementById('sim-len-label');
 
     function updateUIForAntennaType() {
         const selectedType = antennaTypeSelector.value;
 
-        if (selectedType === 'inverted-v') {
-            invertedVControls.style.display = 'block';
-            lengthLabel.innerText = 'TOTAL LENGTH (M)';
-        } else {
-            invertedVControls.style.display = 'none';
-        }
+        // Handle visibility of special controls
+        invertedVControls.style.display = (selectedType === 'inverted-v') ? 'block' : 'none';
+        yagiUdaControls.style.display = (selectedType === 'yagi-uda') ? 'block' : 'none';
 
+        // Handle ground plane and labels
         if (selectedType === 'monopole') {
             lengthLabel.innerText = 'ELEMENT LENGTH (M)';
             groundPlane.visible = true;
@@ -294,8 +298,10 @@
             groundPlane.visible = false;
         }
         
-        if (selectedType === 'dipole') {
+        if (selectedType === 'dipole' || selectedType === 'inverted-v') {
             lengthLabel.innerText = 'TOTAL LENGTH (M)';
+        } else if (selectedType === 'yagi-uda') {
+            lengthLabel.innerText = 'DRIVEN ELEMENT LENGTH (M)';
         }
     }
 
