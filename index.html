@@ -159,7 +159,7 @@
             end = math.matrix(end);
             const vec = math.subtract(end, start);
             const length = math.norm(vec);
-            if (length === 0) return;
+            if (length === 0) return 0;
             const dl = length / num_segments;
             const unit_vec = math.divide(vec, length);
 
@@ -172,9 +172,10 @@
                     length: dl, radius: radius, orientation: unit_vec
                 });
             }
+            return num_segments;
         }
 
-        solve() {
+        solve(feed_indices) {
             const N = this.segments.length;
             if (N === 0) {
                 this.currents = [];
@@ -183,10 +184,11 @@
             let Z = math.zeros(N, N);
             let V = math.zeros(N, 1);
 
-            // Delta gap source at center segment of the 'segments' array.
-            // This works if segments are added symmetrically around the feedpoint.
-            const mid_idx = Math.floor(N / 2);
-            V.set([mid_idx, 0], math.complex(1.0, 0)); // 1V excitation
+            // Use specified feed indices, or default to the center of the array.
+            const indices_to_feed = feed_indices || [Math.floor(N / 2)];
+            indices_to_feed.forEach(idx => {
+                if (idx < N) V.set([idx, 0], math.complex(1.0, 0)); // 1V excitation
+            });
 
             // Fill Impedance Matrix (Thin Wire Approximation - Pocklington)
             for (let m = 0; m < N; m++) {
@@ -201,7 +203,6 @@
                         Z.set([m, n], math.multiply(math.complex(0, 60), (math.log(dl / a) - 1)));
                     } else {
                         const phase = math.exp(math.multiply(math.complex(0, -1), this.k * dist));
-                        // Avoid division by zero if segments overlap
                         const term1 = dist > 0 ? math.divide(math.multiply(math.complex(0, 377), phase), (4 * Math.PI * dist)) : math.complex(0,0);
                         const Z_mn = math.multiply(term1, this.segments[m].length * this.segments[n].length);
                         Z.set([m, n], Z_mn);
@@ -321,8 +322,9 @@
             const freq = parseFloat(document.getElementById('sim-freq').value);
             const length = parseFloat(document.getElementById('sim-len').value);
             const angle = parseFloat(document.getElementById('sim-angle').value);
+            const numDirectors = parseInt(document.getElementById('yagi-directors').value);
             const wireRadius = 0.001;
-            const numSegments = 25; // Per wire/leg
+            const numSegments = 21; // Per wire/leg, odd number for a center segment
 
             // Clear previous antenna visualization
             while(antennaGroup.children.length > 0){ 
@@ -331,20 +333,19 @@
 
             try {
                 const solver = new MoMSolver(freq);
+                const lambda = solver.lambda_;
+                let feed_indices = null;
                 
-                // --- GEOMETRY DEFINITION (Z-up for solver) ---
+                // --- GEOMETRY DEFINITION (Z-up for solver, X-axis for boom) ---
                 switch(antennaType) {
                     case 'dipole': {
                         const half_l = length / 2;
                         solver.add_wire([0, 0, -half_l], [0, 0, half_l], wireRadius, numSegments);
-                        // Visualize (Y-up for Three.js)
                         antennaGroup.add(createLine([0, -half_l, 0], [0, half_l, 0], antennaMaterial));
                         break;
                     }
                     case 'monopole': {
-                        // Use image theory: a monopole of length L is like a dipole of length 2L
                         solver.add_wire([0, 0, -length], [0, 0, length], wireRadius, numSegments * 2);
-                        // Visualize only the monopole element
                         antennaGroup.add(createLine([0, 0, 0], [0, length, 0], antennaMaterial));
                         break;
                     }
@@ -355,21 +356,46 @@
                         const p2 = [ -half_l * Math.sin(angle_rad), 0, -half_l * Math.cos(angle_rad) ];
                         const origin = [0, 0, 0];
                         
-                        // Add wires from tip to center to keep feedpoint in the middle of segment array
                         solver.add_wire(p1, origin, wireRadius, Math.floor(numSegments / 2));
                         solver.add_wire(origin, p2, wireRadius, Math.floor(numSegments / 2));
 
-                        // Visualize (Y-up for Three.js) - swap Y and Z
                         const v_p1 = [p1[0], p1[2], p1[1]];
                         const v_p2 = [p2[0], p2[2], p2[1]];
-                        const v_origin = [0, 0, 0];
-                        antennaGroup.add(createLine(v_origin, v_p1, antennaMaterial));
-                        antennaGroup.add(createLine(v_origin, v_p2, antennaMaterial));
+                        antennaGroup.add(createLine([0,0,0], v_p1, antennaMaterial));
+                        antennaGroup.add(createLine([0,0,0], v_p2, antennaMaterial));
+                        break;
+                    }
+                    case 'yagi-uda': {
+                        let totalSegments = 0;
+                        
+                        // Reflector (textbook design)
+                        const reflector_len = 0.479 * lambda;
+                        const reflector_pos = -0.25 * lambda;
+                        totalSegments += solver.add_wire([reflector_pos, 0, -reflector_len/2], [reflector_pos, 0, reflector_len/2], wireRadius, numSegments);
+                        antennaGroup.add(createLine([reflector_pos, -reflector_len/2, 0], [reflector_pos, reflector_len/2, 0], antennaMaterial));
+
+                        // Driven Element
+                        const driven_len = length;
+                        const driven_pos = 0;
+                        const drivenSegments = solver.add_wire([driven_pos, 0, -driven_len/2], [driven_pos, 0, driven_len/2], wireRadius, numSegments);
+                        antennaGroup.add(createLine([driven_pos, -driven_len/2, 0], [driven_pos, driven_len/2, 0], antennaMaterial));
+                        
+                        // Define feedpoint for the driven element
+                        feed_indices = [totalSegments + Math.floor(drivenSegments / 2)];
+                        totalSegments += drivenSegments;
+
+                        // Directors
+                        const director_len = 0.44 * lambda;
+                        for(let i=1; i <= numDirectors; i++) {
+                            const director_pos = 0.25 * lambda * i;
+                            solver.add_wire([director_pos, 0, -director_len/2], [director_pos, 0, director_len/2], wireRadius, numSegments);
+                            antennaGroup.add(createLine([director_pos, -director_len/2, 0], [director_pos, director_len/2, 0], antennaMaterial));
+                        }
                         break;
                     }
                 }
 
-                solver.solve();
+                solver.solve(feed_indices);
                 const pattern = solver.compute_far_field(45, 90);
                 visualizePattern(pattern);
 
