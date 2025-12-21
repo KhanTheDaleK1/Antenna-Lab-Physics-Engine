@@ -174,11 +174,11 @@ class MoMSolver {
                 const dist = math.norm(math.subtract(rm, rn));
 
                 if (m === n) {
-                    const a = this.segments[m].radius;
-                    const l = this.segments[m].length;
-                    const shapeFactor = 2 * math.log(l / a);
-                    // Self-term approximation
-                    Z.set([m,n], math.multiply(math.complex(0, (this.Z0 * this.k * l) / (2*Math.PI)), shapeFactor));
+                    const delta = this.segments[m].length;
+                    // Singularity Fix: Exact kernel approx using tangent to maintain Ohms unit consistency
+                    // Z_nn = -j * Z0 / (2*pi * tan(k*delta/2))
+                    const val = -1 * (this.Z0 / (2 * Math.PI * Math.tan(this.k * delta / 2)));
+                    Z.set([m,n], math.complex(0, val));
                 } else {
                     // Vector Potential Term (k^2 term)
                     const phase = math.exp(math.multiply(math.complex(0, -this.k), dist));
@@ -379,31 +379,49 @@ function runSimulation() {
                     antennaGroup.add(createLine([0,0,0], p2_end, antennaMaterial));
                     break;
                 }
-                    case 'yagi-uda': {
+                    case 'yagi-uda':
                         let totalSegments = 0;
-                        // Design based on User's Driven Element Length to ensure correct ratios
-                        // Reflector = 5% longer, Directors = 5% shorter
-                        const reflector_len = length * 1.05;
+                        
+                        // 1. Reflector (The element behind the driven element)
+                        const reflector_len = 0.479 * lambda;
                         const reflector_pos = -0.25 * lambda;
-                        totalSegments += solver.add_wire([reflector_pos, -reflector_len/2, 0], [reflector_pos, reflector_len/2, 0], wireRadius, numSegments);
+                        // FIX: Register with Physics Engine
+                        solver.add_wire(
+                            [reflector_pos, -reflector_len/2, 0], 
+                            [reflector_pos, reflector_len/2, 0], 
+                            wireRadius, numSegments
+                        );
                         antennaGroup.add(createLine([reflector_pos, -reflector_len/2, 0], [reflector_pos, reflector_len/2, 0], antennaMaterial));
 
-                        const driven_len = length;
+                        // 2. Driven Element (The source)
+                        const driven_len = length; 
                         const driven_pos = 0;
-                        const drivenSegments = solver.add_wire([driven_pos, -driven_len/2, 0], [driven_pos, driven_len/2, 0], wireRadius, numSegments);
+                        // FIX: Register with Physics Engine
+                        solver.add_wire(
+                            [driven_pos, -driven_len/2, 0], 
+                            [driven_pos, driven_len/2, 0], 
+                            wireRadius, numSegments
+                        );
                         antennaGroup.add(createLine([driven_pos, -driven_len/2, 0], [driven_pos, driven_len/2, 0], antennaMaterial));
                         
-                        feed_indices = [totalSegments + Math.floor(drivenSegments / 2)];
-                        totalSegments += drivenSegments;
+                        // Calculate indices for the feed point (center of the 2nd wire added)
+                        // We added Reflector (N segments) -> Driven (N segments). 
+                        // Feed is in the middle of Driven, so index = N + N/2.
+                        feed_indices = [ Math.floor(numSegments + (numSegments / 2)) ]; 
 
-                        const director_len = length * 0.95;
-                        for(let i=1; i <= numDirectors; i++) {
+                        // 3. Directors (The elements in front)
+                        const director_len = 0.44 * lambda;
+                        for(let i=1; i <= numDirectors; i++){
                             const director_pos = 0.25 * lambda * i;
-                            totalSegments += solver.add_wire([director_pos, -director_len/2, 0], [director_pos, director_len/2, 0], wireRadius, numSegments);
+                            // FIX: Register with Physics Engine
+                            solver.add_wire(
+                                [director_pos, -director_len/2, 0], 
+                                [director_pos, director_len/2, 0], 
+                                wireRadius, numSegments
+                            );
                             antennaGroup.add(createLine([director_pos, -director_len/2, 0], [director_pos, director_len/2, 0], antennaMaterial));
                         }
                         break;
-                    }
                 }
 
                 solver.solve(feed_indices);
