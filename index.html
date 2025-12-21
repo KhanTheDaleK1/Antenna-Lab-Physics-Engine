@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>ANTENNA LAB // PHYSICS ENGINE</title>
+    <title>ANTENNA LAB // ENGINEERING DASHBOARD</title>
     <link rel="stylesheet" href="style.css">
     <!-- CDN Libraries -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/12.4.2/math.min.js"></script>
@@ -11,96 +11,149 @@
 </head>
 <body>
 
-<div id="sidebar">
-    <h1>ANTENNA LAB</h1>
-    <div>SYSTEM: IN-BROWSER</div>
-    <br>
+<div id="ui-sidebar">
+    <div class="brand-header">
+        <h1>ANTENNA LAB</h1>
+        <div class="system-status">SYSTEM: ONLINE</div>
+    </div>
 
-    <h2>PHYSICS SIMULATION</h2>
-    <div class="input-group">
-        <label>ANTENNA TYPE</label>
-        <select id="sim-antenna-type">
-            <option value="dipole">Dipole</option>
-            <option value="monopole">Monopole (Ground Plane)</option>
-            <option value="inverted-v">Inverted V</option>
-            <option value="yagi-uda">Yagi-Uda</option>
-        </select>
-        <label id="sim-len-label">TOTAL LENGTH (M)</label>
-        <input type="number" id="sim-len" value="1.0">
-        <label>FREQUENCY (MHz)</label>
-        <input type="number" id="sim-freq" value="145.0">
-        <div id="inverted-v-controls" style="display: none;">
-            <label>INVERTED V ANGLE (DEGREES FROM VERTICAL)</label>
-            <input type="number" id="sim-angle" value="45">
+    <!-- Navigation Tabs -->
+    <nav class="main-nav">
+        <button class="nav-btn active" onclick="switchTab('wire')">WIRE SIM</button>
+        <button class="nav-btn" onclick="switchTab('aperture')">APERTURE</button>
+        <button class="nav-btn" onclick="switchTab('toolbox')">TOOLBOX</button>
+    </nav>
+
+    <!-- TAB 1: WIRE SIMULATION (MoM) -->
+    <div id="tab-wire" class="tab-content active">
+        <div class="control-panel">
+            <h3>CONFIGURATION</h3>
+            <div class="input-group">
+                <label>TYPE</label>
+                <select id="sim-antenna-type">
+                    <option value="dipole">Dipole</option>
+                    <option value="monopole">Monopole (Ground)</option>
+                    <option value="inverted-v">Inverted V</option>
+                    <option value="yagi-uda">Yagi-Uda</option>
+                </select>
+            </div>
+            
+            <div class="input-group">
+                <label>FREQUENCY (MHz)</label>
+                <input type="number" id="sim-freq" value="145.0">
+            </div>
+
+            <div class="input-group">
+                <label id="sim-len-label">LENGTH (M)</label>
+                <input type="number" id="sim-len" value="1.0">
+            </div>
+
+            <!-- Context-Aware Inputs -->
+            <div id="inverted-v-controls" class="context-controls" style="display: none;">
+                <div class="input-group">
+                    <label>ANGLE (DEG)</label>
+                    <input type="number" id="sim-angle" value="45">
+                </div>
+            </div>
+            <div id="yagi-uda-controls" class="context-controls" style="display: none;">
+                <div class="input-group">
+                    <label>DIRECTORS</label>
+                    <input type="number" id="yagi-directors" value="3" min="0" max="20">
+                </div>
+            </div>
+
+            <h3>ENVIRONMENT</h3>
+            <div class="input-group">
+                <label>POWER (W)</label>
+                <input type="number" id="sim-power" value="10">
+            </div>
+            <div class="input-group">
+                <label>TARGET DISTANCE (M)</label>
+                <input type="number" id="sim-dist" value="1000">
+            </div>
+
+            <button class="action-btn" onclick="runSimulation()">RUN SIMULATION</button>
         </div>
-        <div id="yagi-uda-controls" style="display: none;">
-            <label>NUMBER OF DIRECTORS</label>
-            <input type="number" id="yagi-directors" value="3" min="0" max="20">
+    </div>
+
+    <!-- TAB 2: APERTURE MODELER -->
+    <div id="tab-aperture" class="tab-content">
+        <div class="control-panel">
+            <h3>DISH PARAMETERS</h3>
+            <div class="input-group">
+                <label>TYPE</label>
+                <select id="aperture-type">
+                    <option value="parabolic-dish">Parabolic Dish</option>
+                </select>
+            </div>
+            <div class="input-group">
+                <label>DIAMETER (M)</label>
+                <input type="number" id="aperture-diam" value="2.4">
+            </div>
+            <div class="input-group">
+                <label>EFFICIENCY (%)</label>
+                <input type="number" id="aperture-eff" value="65" min="1" max="100">
+            </div>
+            <button class="action-btn" onclick="runApertureModel()">CALCULATE</button>
         </div>
-        <button onclick="runSimulation()">RUN SOLVER (MoM)</button>
     </div>
 
-    <h2>PERFORMANCE</h2>
-    <div class="input-group">
-        <label>INPUT POWER (W)</label>
-        <input type="number" id="sim-power" value="10">
-        <label>DISTANCE (M)</label>
-        <input type="number" id="sim-dist" value="1000">
-        <div id="sim-results" class="result-box"></div>
-    </div>
+    <!-- TAB 3: RF TOOLBOX -->
+    <div id="tab-toolbox" class="tab-content">
+        <div class="control-panel">
+            <h3>COAX LOSS</h3>
+            <div class="input-group">
+                <label>CABLE</label>
+                <select id="coax-type">
+                    <option value="RG-58">RG-58 (Standard)</option>
+                    <option value="RG-8X">RG-8X (Mini-8)</option>
+                    <option value="LMR-400">LMR-400 (Low Loss)</option>
+                </select>
+            </div>
+            <div class="input-group">
+                <label>FREQ (MHz)</label>
+                <input type="number" id="coax-freq" value="145">
+            </div>
+            <div class="input-group">
+                <label>LENGTH (FT)</label>
+                <input type="number" id="coax-len" value="50">
+            </div>
+            <button class="action-btn" onclick="calcCoax()">CALC LOSS</button>
+            <div id="coax-result" class="result-box"></div>
 
-    <h2>TOOLBOX</h2>
-    
-    <!-- Coax Calculator -->
-    <div class="input-group">
-        <label>COAX LOSS CALC</label>
-        <select id="coax-type">
-            <option value="RG-58">RG-58 (Standard)</option>
-            <option value="RG-8X">RG-8X (Mini-8)</option>
-            <option value="LMR-400">LMR-400 (Low Loss)</option>
-        </select>
-        <input type="number" id="coax-freq" placeholder="Freq (MHz)" value="145">
-        <input type="number" id="coax-len" placeholder="Length (ft)" value="50">
-        <button onclick="calcCoax()">CALCULATE LOSS</button>
-        <div id="coax-result" class="result-box"></div>
-    </div>
+            <hr class="panel-divider">
 
-    <!-- Dipole Calculator -->
-    <div class="input-group">
-        <label>DIPOLE TUNER</label>
-        <input type="number" id="dipole-freq" placeholder="Freq (MHz)" value="145">
-        <button onclick="calcDipole()">CALCULATE LENGTHS</button>
-        <div id="dipole-result" class="result-box"></div>
+            <h3>DIPOLE TUNER</h3>
+            <div class="input-group">
+                <label>TARGET FREQ (MHz)</label>
+                <input type="number" id="dipole-freq" value="145">
+            </div>
+            <button class="action-btn" onclick="calcDipole()">CALC LENGTHS</button>
+            <div id="dipole-result" class="result-box"></div>
+        </div>
     </div>
-
-    <h2>CALCULATORS</h2>
-    <div class="input-group">
-        <label>TOOL</label>
-        <select id="tool-select"></select>
-        <div id="tool-desc" class="tool-desc"></div>
-        <div id="tool-fields"></div>
-        <button id="tool-run">RUN</button>
-        <div id="tool-output" class="result-box"></div>
-    </div>
-
-    <h2>APERTURE MODELER</h2>
-    <div class="input-group">
-        <label>APERTURE TYPE</label>
-        <select id="aperture-type">
-            <option value="parabolic-dish">Parabolic Dish</option>
-        </select>
-        <label>DIAMETER (M)</label>
-        <input type="number" id="aperture-diam" value="2.4">
-        <label>APERTURE EFFICIENCY (%)</label>
-        <input type="number" id="aperture-eff" value="65" min="1" max="100">
-        <button onclick="runApertureModel()">CALCULATE APERTURE</button>
-        <div id="aperture-results" class="result-box"></div>
-    </div>
-
 </div>
 
-<div id="canvas-container">
-    <div id="loader">SOLVING MAXWELL'S EQUATIONS...</div>
+<!-- MAIN VIEWPORT -->
+<div id="viewport">
+    <div id="canvas-container"></div>
+    
+    <!-- HUD OVERLAY -->
+    <div id="hud-overlay">
+        <div class="hud-panel left">
+            <h4>TELEMETRY</h4>
+            <div id="sim-results" class="hud-readout">NO DATA</div>
+        </div>
+        <div class="hud-panel right" id="aperture-hud" style="display:none">
+            <h4>APERTURE DATA</h4>
+            <div id="aperture-results" class="hud-readout">NO DATA</div>
+        </div>
+    </div>
+
+    <div id="loader">
+        <div class="spinner"></div>
+        <div class="loading-text">PROCESSING PHYSICS...</div>
+    </div>
 </div>
 
 <script src="simulation.js" defer></script>

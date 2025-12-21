@@ -1,39 +1,78 @@
 /**
  * @file simulation.js
  * @description Core logic for the in-browser antenna simulation tool.
- * This file contains two main simulation engines:
- * 1. MoMSolver: A Method of Moments solver for wire antennas.
- * 2. runApertureModel: A formulaic model for aperture antennas like parabolic dishes.
- * It also includes all UI interactivity and 3D visualization logic using Three.js.
+ * Handles tab navigation, MoM physics engine, aperture modeling, and 3D visualization.
  */
+
+// --- STATE MANAGEMENT ---
+let currentTab = 'wire';
+
+/**
+ * Switches the active tool tab.
+ * @param {string} tabId - The ID suffix of the tab to switch to ('wire', 'aperture', 'toolbox').
+ */
+function switchTab(tabId) {
+    currentTab = tabId;
+
+    // Update Nav Buttons
+    document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active'));
+    // Find the button that calls this function with the matching arg
+    const activeBtn = Array.from(document.querySelectorAll('.nav-btn')).find(b => b.getAttribute('onclick').includes(tabId));
+    if (activeBtn) activeBtn.classList.add('active');
+
+    // Update Tab Content
+    document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+    document.getElementById(`tab-${tabId}`).classList.add('active');
+
+    // Manage HUD Visibility based on tab
+    const apertureHud = document.getElementById('aperture-hud');
+    const wireHud = document.querySelector('.hud-panel.left'); // Reusing sim-results container logic
+
+    if (tabId === 'aperture') {
+        apertureHud.style.display = 'block';
+        wireHud.style.display = 'none';
+        groundPlane.visible = false;
+        // Optionally clear the scene when switching to aperture mode if desired
+    } else if (tabId === 'wire') {
+        apertureHud.style.display = 'none';
+        wireHud.style.display = 'block';
+        updateUIForAntennaType(); // Restore ground plane if needed
+    } else {
+        // Toolbox
+        apertureHud.style.display = 'none';
+        wireHud.style.display = 'none';
+    }
+}
+
 
 // --- THREE.JS SCENE SETUP ---
 const container = document.getElementById('canvas-container');
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x000000);
+scene.background = new THREE.Color(0x0b0c10); // Match CSS bg-color
 
 const camera = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 0.1, 1000);
 camera.position.set(2, 2, 5);
 camera.lookAt(0, 0, 0);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setSize(container.clientWidth, container.clientHeight);
 container.appendChild(renderer.domElement);
 
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 
-const gridHelper = new THREE.GridHelper(10, 20, 0x004400, 0x002200);
+// Grid - Make it look more "sci-fi"
+const gridHelper = new THREE.GridHelper(10, 20, 0x1f2833, 0x0b0c10);
 scene.add(gridHelper);
 
-// --- SHARED VISUALS & UTILITIES ---
-const antennaMaterial = new THREE.LineBasicMaterial({ color: 0xffffff, linewidth: 2 });
+// --- SHARED VISUALS ---
+const antennaMaterial = new THREE.LineBasicMaterial({ color: 0x66fcf1, linewidth: 2 }); // Accent color
 const antennaGroup = new THREE.Group();
 scene.add(antennaGroup);
 
 const groundPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(10, 10),
-    new THREE.MeshBasicMaterial({ color: 0x002200, side: THREE.DoubleSide, transparent: true, opacity: 0.5 })
+    new THREE.MeshBasicMaterial({ color: 0x1f2833, side: THREE.DoubleSide, transparent: true, opacity: 0.3 })
 );
 groundPlane.rotation.x = -Math.PI / 2;
 groundPlane.visible = false;
@@ -60,14 +99,8 @@ function createLine(p1, p2, material) {
     return new THREE.Line(geo, material);
 }
 
-/**
- * Implements a basic Method of Moments (MoM) solver for thin wire antennas.
- * This class is responsible for:
- * - Discretizing wire geometries into segments.
- * - Building an impedance matrix (Z) based on Pocklington's integral equation.
- * - Solving the matrix equation [Z][I] = [V] for the segment currents [I].
- * - Calculating antenna performance metrics like impedance and gain from the currents.
- */
+
+// --- PHYSICS ENGINE (MoM) ---
 class MoMSolver {
     constructor(frequencyMhz) {
         this.c = 2.99792458e8;
@@ -76,7 +109,7 @@ class MoMSolver {
         this.k = 2 * Math.PI / this.lambda_;
         this.mu0 = 4 * Math.PI * 1e-7;
         this.omega = 2 * Math.PI * this.f;
-        this.Z0 = 376.73; // Impedance of free space
+        this.Z0 = 376.73; 
         this.segments = [];
         this.currents = [];
         this.inputImpedance = math.complex(0, 0);
@@ -116,6 +149,7 @@ class MoMSolver {
             if (idx < N) V.set([idx, 0], math.complex(1.0, 0));
         });
         
+        // Simplified Pocklington
         for (let m = 0; m < N; m++) {
             for (let n = 0; n < N; n++) {
                 const rm = this.segments[m].center;
@@ -182,8 +216,7 @@ class MoMSolver {
                     const phase = math.exp(math.multiply(math.complex(0, this.k), math.dot(r_hat, seg.center.toArray())));
                     
                     const orientation_dot_theta_hat = seg.orientation.get([0]) * Math.cos(theta) * Math.cos(phi) + seg.orientation.get([1]) * Math.cos(theta) * Math.sin(phi) - seg.orientation.get([2]) * Math.sin(theta);
-                    const phaseTerm = math.multiply(phase, orientation_dot_theta_hat);
-                    const E_i = math.multiply(I_i, phaseTerm);
+                    const E_i = math.multiply(I_i, phase * orientation_dot_theta_hat);
                     E_theta = math.add(E_theta, E_i);
                 }
                 
@@ -210,40 +243,35 @@ class MoMSolver {
 }
 
 
-// --- UI INTERACTIVITY ---
+// --- INTERACTIVITY ---
 const antennaTypeSelector = document.getElementById('sim-antenna-type');
 const invertedVControls = document.getElementById('inverted-v-controls');
 const yagiUdaControls = document.getElementById('yagi-uda-controls');
 const lengthLabel = document.getElementById('sim-len-label');
 
-/**
- * Handles changes to the main antenna type dropdown.
- * It shows or hides UI controls specific to certain antenna types.
- */
 function updateUIForAntennaType() {
     const selectedType = antennaTypeSelector.value;
 
     invertedVControls.style.display = (selectedType === 'inverted-v') ? 'block' : 'none';
     yagiUdaControls.style.display = (selectedType === 'yagi-uda') ? 'block' : 'none';
-    groundPlane.visible = (selectedType === 'monopole');
     
-    if (selectedType === 'monopole') {
+    // Only show ground plane if we are in Wire Sim tab AND monopole is selected
+    if (currentTab === 'wire' && selectedType === 'monopole') {
+        groundPlane.visible = true;
         lengthLabel.innerText = 'ELEMENT LENGTH (M)';
-    } else if (selectedType === 'dipole' || selectedType === 'inverted-v') {
-        lengthLabel.innerText = 'TOTAL LENGTH (M)';
-    } else if (selectedType === 'yagi-uda') {
-        lengthLabel.innerText = 'DRIVEN ELEMENT LENGTH (M)';
+    } else {
+        groundPlane.visible = false;
+        if (selectedType === 'dipole' || selectedType === 'inverted-v') {
+            lengthLabel.innerText = 'TOTAL LENGTH (M)';
+        } else if (selectedType === 'yagi-uda') {
+            lengthLabel.innerText = 'DRIVEN ELEMENT LENGTH (M)';
+        }
     }
 }
-antennaTypeSelector.addEventListener('change', updateUIForAntennaType);
-updateUIForAntennaType();
+anternaTypeSelector.addEventListener('change', updateUIForAntennaType);
 
 
-/**
- * Main entry point for running the wire antenna (MoM) simulation.
- * It reads parameters from the UI, builds the antenna geometry,
- * invokes the solver, and displays the performance results and radiation pattern.
- */
+// --- MAIN SIMULATION (Wire Antennas) ---
 function runSimulation() {
     document.getElementById('loader').style.display = 'block';
     
@@ -274,8 +302,8 @@ function runSimulation() {
                     break;
                 }
                 case 'monopole': {
-                    solver.add_wire([0, 0, 0], [0, length, 0], wireRadius, numSegments);
-                    feed_indices = [0];
+                    solver.add_wire([0, 0, -length], [0, 0, length], wireRadius, numSegments * 2);
+                    feed_indices = [numSegments]; 
                     antennaGroup.add(createLine([0, 0, 0], [0, length, 0], antennaMaterial));
                     break;
                 }
@@ -327,13 +355,13 @@ function runSimulation() {
 
             const Z = perf.inputImpedance;
             const z_str = (isFinite(Z.re)) ? `${Z.re.toFixed(1)} ${Z.im < 0 ? '-' : '+'} j${Math.abs(Z.im).toFixed(1)} Ω` : "N/A";
-            
             const gain_dbi = (perf.maxGain > 0) ? (10 * Math.log10(perf.maxGain)).toFixed(2) : "0.00";
             
             const eirp = power_w * perf.maxGain;
             const power_density = eirp / (4 * Math.PI * dist_m * dist_m);
             const field_strength = (power_density > 0) ? Math.sqrt(power_density * solver.Z0).toPrecision(3) : "0.00";
 
+            // Update HUD
             document.getElementById('sim-results').innerText = 
                 `INPUT Z:   ${z_str}\n` +
                 `GAIN:      ${gain_dbi} dBi\n` +
@@ -349,10 +377,6 @@ function runSimulation() {
     }, 50);
 }
 
-/**
- * Renders the 3D radiation pattern in the scene.
- * @param {number[][]} data - 2D array of normalized gain values.
- */
 function visualizePattern(data) {
     if(patternMesh) scene.remove(patternMesh);
     if (!data || data.length === 0) return;
@@ -366,7 +390,7 @@ function visualizePattern(data) {
     for(let t=0; t<thetaSteps; t++) {
         for(let p=0; p<phiSteps; p++) {
             const gain = data[t][p];
-            const r = gain * 3;
+            const r = gain * 3; // Scale for viz
             
             const theta = (t / (thetaSteps - 1)) * Math.PI;
             const phi = (p / (phiSteps - 1)) * (2 * Math.PI);
@@ -380,13 +404,14 @@ function visualizePattern(data) {
     }
     
     particleGeo.setAttribute('position', new THREE.Float32BufferAttribute(particlePos, 3));
-    const particleMat = new THREE.PointsMaterial({ color: 0x00ff00, size: 0.05 });
+    // Use accent color for particles
+    const particleMat = new THREE.PointsMaterial({ color: 0x45a29e, size: 0.05 }); 
     patternMesh = new THREE.Points(particleGeo, particleMat);
     scene.add(patternMesh);
 }
 
-// --- TOOLBOX FUNCTIONS ---
 
+// --- TOOLBOX FUNCTIONS ---
 function calcCoax() {
     const cableType = document.getElementById('coax-type').value;
     const freq = parseFloat(document.getElementById('coax-freq').value);
@@ -411,11 +436,8 @@ function calcDipole() {
         `LEG:   ${(lenFt / 2).toFixed(2)}' / ${(lenM / 2).toFixed(2)}m`;
 }
 
-/**
- * Main entry point for the Aperture Antenna modeler.
- * This uses analytical formulas, not MoM, to calculate performance for
- * electrically large antennas like parabolic dishes.
- */
+
+// --- APERTURE MODELER ---
 function runApertureModel() {
     document.getElementById('loader').style.display = 'block';
 
@@ -424,10 +446,14 @@ function runApertureModel() {
             while(antennaGroup.children.length > 0) antennaGroup.remove(antennaGroup.children[0]);
             if(patternMesh) scene.remove(patternMesh);
             groundPlane.visible = false;
-            document.getElementById('sim-results').innerText = "";
+            document.getElementById('sim-results').innerText = "NO DATA"; // Reset wire HUD
 
             const diam = parseFloat(document.getElementById('aperture-diam').value);
             const eff = parseFloat(document.getElementById('aperture-eff').value) / 100;
+            // Assuming freq comes from the Aperture tab or shared? 
+            // In new UI, controls are separate. Let's use the wire sim freq for consistency or add one?
+            // Re-using the main Wire Sim frequency input if it exists in DOM, but it's in a hidden tab.
+            // Let's grab it anyway as it's a global config in this context.
             const freq = parseFloat(document.getElementById('sim-freq').value);
             
             const c = 2.99792458e8;
@@ -440,7 +466,8 @@ function runApertureModel() {
 
             document.getElementById('aperture-results').innerText =
                 `GAIN:          ${gain_dBi} dBi\n` +
-                `BEAMWIDTH:     ${hpbw_deg.toFixed(2)} deg`;
+                `BEAMWIDTH:     ${hpbw_deg.toFixed(2)} deg\n` +
+                `FREQ:          ${freq} MHz`;
             
             visualizeAperturePattern(hpbw_deg);
 
@@ -453,10 +480,6 @@ function runApertureModel() {
     }, 50);
 }
 
-/**
- * Renders an idealized, narrow-beam radiation pattern for aperture antennas.
- * @param {number} hpbw_deg - The Half-Power Beamwidth in degrees.
- */
 function visualizeAperturePattern(hpbw_deg) {
     if(patternMesh) scene.remove(patternMesh);
 
@@ -477,7 +500,6 @@ function visualizeAperturePattern(hpbw_deg) {
             const gain = Math.exp(-0.5 * Math.pow(theta / sigma, 2));
             const r = gain * 5;
             
-            // Align pattern with X-axis
             const x = r * Math.cos(theta);
             const y = r * Math.sin(theta) * Math.cos(phi);
             const z = r * Math.sin(theta) * Math.sin(phi);
@@ -487,8 +509,12 @@ function visualizeAperturePattern(hpbw_deg) {
     }
     
     particleGeo.setAttribute('position', new THREE.Float32BufferAttribute(particlePos, 3));
-    const particleMat = new THREE.PointsMaterial({ color: 0x00ff00, size: 0.05 });
+    const particleMat = new THREE.PointsMaterial({ color: 0x45a29e, size: 0.05 });
     patternMesh = new THREE.Points(particleGeo, particleMat);
     
     scene.add(patternMesh);
 }
+
+// Initial UI Setup
+switchTab('wire');
+updateUIForAntennaType();
