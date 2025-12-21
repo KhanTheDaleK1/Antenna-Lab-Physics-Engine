@@ -21,29 +21,32 @@ function switchTab(tabId) {
     if (activeBtn) activeBtn.classList.add('active');
 
     // Update Tab Content visibility
-    document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
-    document.getElementById(`tab-${tabId}`).classList.add('active');
+    document.querySelectorAll('.tab-content').forEach(content => content.classList.add('hidden'));
+    document.getElementById(`tab-${tabId}`).classList.remove('hidden');
 
-    // Context-specific HUD and scene adjustments
-    const apertureHud = document.getElementById('aperture-hud');
-    const wireHud = document.querySelector('.hud-panel.left');
+    // Context-specific HUD adjustments
+    const hudTelemetry = document.getElementById('hud-telemetry');
+    const hudMath = document.getElementById('hud-math');
+    const hudPlots = document.getElementById('hud-plots');
 
     if (tabId === 'aperture') {
-        apertureHud.style.display = 'block';
-        wireHud.style.display = 'none';
+        hudTelemetry.classList.remove('hidden');
+        hudMath.classList.remove('hidden');
+        hudPlots.classList.add('hidden'); // Plots not used for aperture model
         groundPlane.visible = false;
         setMathReadout('aperture');
         setColorScaleVisibility(true);
     } else if (tabId === 'wire') {
-        apertureHud.style.display = 'none';
-        wireHud.style.display = 'block';
+        hudTelemetry.classList.remove('hidden');
+        hudMath.classList.remove('hidden');
+        hudPlots.classList.remove('hidden');
         updateUIForAntennaType(); 
         setMathReadout('wire');
         setColorScaleVisibility(true);
     } else {
-        apertureHud.style.display = 'none';
-        wireHud.style.display = 'none';
-        setMathReadout('wire');
+        hudTelemetry.classList.add('hidden');
+        hudMath.classList.add('hidden');
+        hudPlots.classList.add('hidden');
         setColorScaleVisibility(false);
     }
 }
@@ -444,8 +447,8 @@ function setColorScaleLabels(maxDb, minDb) {
 function updateUIForAntennaType() {
     const selectedType = antennaTypeSelector.value;
 
-    invertedVControls.style.display = (selectedType === 'inverted-v') ? 'block' : 'none';
-    yagiUdaControls.style.display = (selectedType === 'yagi-uda') ? 'block' : 'none';
+    invertedVControls.classList.toggle('hidden', selectedType !== 'inverted-v');
+    yagiUdaControls.classList.toggle('hidden', selectedType !== 'yagi-uda');
     
     if (currentTab === 'wire' && selectedType === 'monopole') {
         groundPlane.visible = true;
@@ -467,7 +470,9 @@ antennaTypeSelector.addEventListener('change', updateUIForAntennaType);
  * Orchestrates the wire antenna simulation: geometry creation, solving, and HUD update.
  */
 function runSimulation() {
-    document.getElementById('loader').style.display = 'block';
+    const loader = document.getElementById('loader');
+    if(loader) loader.classList.add('flex-display'); // Using a display helper if needed, or just remove hidden
+    if(loader) loader.style.display = 'flex';
     setMathReadout('wire');
     
     setTimeout(() => {
@@ -628,9 +633,9 @@ function runSimulation() {
         } catch(e) {
             console.error(e);
             alert("Simulation Failed: " + e.toString());
-             document.getElementById('sim-results').innerText = "ERROR";
         } finally {
-            document.getElementById('loader').style.display = 'none';
+            const loader = document.getElementById('loader');
+            if(loader) loader.style.display = 'none';
         }
     }, 50);
 }
