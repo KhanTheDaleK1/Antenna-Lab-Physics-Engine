@@ -270,21 +270,24 @@ class MoMSolver {
                     const a = this.segments[m].radius;
                     // Thin-wire kernel singularity approximation
                     const shapeFactor = 2 * Math.log(delta / a);
-                    // FIX: Thin-wire kernel reactance must be capacitive (negative imaginary)
-                    const Z_mn = math.multiply(math.complex(0, -1 * (this.Z0 * this.k) / (2 * Math.PI)), shapeFactor);
+                    // FIX: Kernel reactance must be capacitive (negative imaginary) and scaled by delta
+                    const Z_mn = math.multiply(math.complex(0, -1 * (this.Z0 * this.k * delta) / (2 * Math.PI)), shapeFactor);
                     Z.set([m,n], Z_mn);
                 } else {
                     // Vector Potential Term (k^2 term)
                     const phase = math.exp(math.multiply(math.complex(0, -this.k), dist));
+                    const greens_no_phase = dist > 0 ? (1 / (4 * Math.PI * dist)) : 0;
                     const greens = dist > 0 ? math.divide(phase, (4 * Math.PI * dist)) : 0;
                     
-                    // FIX: Vector potential must use -j to match scalar potential and outgoing wave convention
+                    // FIX: Vector potential must use -j to match scalar potential and boundary condition
                     // Z_vector = -j*w*mu * length_m * length_n * G * orientation_dot
-                    let Z_vector = math.multiply(math.complex(0, -this.omega * this.mu0 * this.segments[m].length), greens);
+                    let Z_vector = math.multiply(math.complex(0, -this.omega * this.mu0 * this.segments[m].length), greens_no_phase);
                     Z_vector = math.multiply(Z_vector, this.segments[n].length); 
                     
                     const orientation_dot = math.dot(this.segments[m].orientation.toArray(), this.segments[n].orientation.toArray());
                     Z_vector = math.multiply(Z_vector, orientation_dot);
+                    // Outgoing wave phase: exp(-jkr)
+                    Z_vector = math.multiply(Z_vector, phase);
 
                     // Scalar Potential Term (Derivative term)
                     // d^2G/ds^2 approx using finite difference along source segment 'n'
@@ -562,7 +565,43 @@ function runSimulation() {
                 solver.solve(feed_indices);
                 const perf = solver.compute_performance();
                 visualizePattern(perf.gainPattern);
-                updatePolarCuts(perf.gainPattern);
+
+                // --- 2D RADIATION CUTS ---
+                const ePlotter = new PolarPlotter('canvas-e-plane');
+                const hPlotter = new PolarPlotter('canvas-h-plane');
+                
+                const thetaSteps = 30;
+                const phiSteps = 60;
+                const centerThetaIdx = 15; // Theta = 90 deg (Horizon)
+                const phiIdx0 = 0;
+                const phiIdx180 = 30; // 180 deg in 60 steps
+
+                // 1. E-PLANE (XZ Plane): Elevation slice
+                // Vertical stitch: Phi=0 (0 to PI) and Phi=180 (PI back to 0)
+                const ePlaneData = [];
+                // Right side (0 to 180 deg on chart): Phi=0, Theta 0->PI
+                for(let t=0; t < thetaSteps; t++) {
+                    const angle = (t / (thetaSteps - 1)) * Math.PI; 
+                    const gain = perf.gainPattern[t][phiIdx0];
+                    ePlaneData.push({ angle: angle, gain: gain });
+                }
+                // Left side (180 to 360 deg on chart): Phi=180, Theta PI->0
+                for(let t=thetaSteps-1; t >= 0; t--) {
+                    const angle = Math.PI + ((thetaSteps - 1 - t) / (thetaSteps - 1)) * Math.PI; 
+                    const gain = perf.gainPattern[t][phiIdx180];
+                    ePlaneData.push({ angle: angle, gain: gain });
+                }
+                ePlotter.drawPattern(ePlaneData);
+
+                // 2. H-PLANE (XY Plane): Azimuth slice
+                // Horizontal loop at Theta = 90 deg
+                const hPlaneData = [];
+                for(let p=0; p < phiSteps; p++) {
+                    const angle = (p / (phiSteps - 1)) * 2 * Math.PI;
+                    const gain = perf.gainPattern[centerThetaIdx][p];
+                    hPlaneData.push({ angle: angle, gain: gain });
+                }
+                hPlotter.drawPattern(hPlaneData);
 
                 let Z = perf.inputImpedance;
                 let maxGain = perf.maxGain;
@@ -841,11 +880,9 @@ function visualizeAperturePattern(hpbw_deg) {
         }
     }
     
-    particleGeo.setAttribute('position', new THREE.Float32BufferAttribute(particlePos, 3));
-    particleGeo.setAttribute('color', new THREE.Float32BufferAttribute(particleColors, 3));
-
-    const particleMat = new THREE.PointsMaterial({ size: 0.05, vertexColors: true });
-    patternMesh = new THREE.Points(particleGeo, particleMat);
+    particleMat.setAttribute('color', new THREE.Float32BufferAttribute(particleColors, 3));
+    const particleMatObj = new THREE.PointsMaterial({ size: 0.05, vertexColors: true });
+    patternMesh = new THREE.Points(particleGeo, particleMatObj);
     
     scene.add(patternMesh);
 
@@ -857,6 +894,96 @@ function visualizeAperturePattern(hpbw_deg) {
         document.getElementById('color-scale-min').innerText = `${minDB} dB`;
         const bar = scale.querySelector('.color-scale-bar');
         if(bar) bar.style.background = 'linear-gradient(90deg, blue 0%, cyan 25%, green 50%, yellow 75%, red 100%)';
+    }
+}
+
+/**
+ * PolarPlotter: Renders 2D logarithmic radiation patterns on HTML5 Canvas.
+ */
+class PolarPlotter {
+    constructor(canvasId) {
+        this.canvas = document.getElementById(canvasId);
+        if (!this.canvas) return;
+        this.ctx = this.canvas.getContext('2d');
+        this.width = this.canvas.width;
+        this.height = this.canvas.height;
+        this.center = this.width / 2;
+        this.radius = (this.width / 2) - 20;
+    }
+
+    drawGrid() {
+        const ctx = this.ctx;
+        if (!ctx) return;
+        ctx.clearRect(0, 0, this.width, this.height);
+        
+        // Draw Rings (-10dB, -20dB, -30dB)
+        ctx.strokeStyle = '#333';
+        ctx.lineWidth = 1;
+        
+        [0, 10, 20, 30].forEach(db => {
+            ctx.beginPath();
+            const r = this.mapDbToRadius(-db);
+            ctx.arc(this.center, this.center, r, 0, 2 * Math.PI);
+            ctx.stroke();
+            
+            // Labels
+            ctx.fillStyle = '#666';
+            ctx.font = '10px monospace';
+            if (db > 0) ctx.fillText(`-${db}dB`, this.center + 5, this.center - r + 10);
+        });
+
+        // Draw Spokes
+        for (let i = 0; i < 12; i++) {
+            const angle = (i * 30) * Math.PI / 180;
+            ctx.beginPath();
+            ctx.moveTo(this.center, this.center);
+            ctx.lineTo(this.center + Math.cos(angle) * this.radius, this.center + Math.sin(angle) * this.radius);
+            ctx.stroke();
+        }
+    }
+
+    drawPattern(dataPoints) {
+        if (!this.ctx) return;
+        // dataPoints: Array of { angle, gain }
+        this.drawGrid();
+        const ctx = this.ctx;
+        
+        // Find Max for Normalization
+        let maxU = 0;
+        dataPoints.forEach(p => maxU = Math.max(maxU, p.gain));
+        if (maxU === 0) return;
+
+        ctx.beginPath();
+        ctx.strokeStyle = '#66fcf1'; // Cyan Accent
+        ctx.lineWidth = 2;
+
+        dataPoints.forEach((p, i) => {
+            const normGain = p.gain / maxU;
+            const db = 10 * Math.log10(normGain + 1e-9); // Clamp floor
+            const r = this.mapDbToRadius(db);
+            
+            // Convert polar to cartesian
+            // Rotate -90 degrees so 0 is UP
+            const x = this.center + r * Math.cos(p.angle - Math.PI/2); 
+            const y = this.center + r * Math.sin(p.angle - Math.PI/2);
+
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        });
+        
+        ctx.closePath();
+        ctx.stroke();
+        
+        // Fill semi-transparent
+        ctx.fillStyle = 'rgba(102, 252, 241, 0.2)';
+        ctx.fill();
+    }
+
+    mapDbToRadius(db) {
+        // Scale: 0dB = 100% radius, -40dB = 0% radius
+        const minDb = -40;
+        let val = Math.max(db, minDb);
+        return (1 - (val / minDb)) * this.radius;
     }
 }
 
