@@ -1,4 +1,4 @@
-const CACHE_NAME = 'antenna-lab-v1';
+const CACHE_NAME = 'antenna-lab-v2';
 const ASSETS = [
   './',
   './index.html',
