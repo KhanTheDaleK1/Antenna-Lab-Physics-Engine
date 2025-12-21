@@ -33,10 +33,20 @@
 
     <h2>PHYSICS SIMULATION</h2>
     <div class="input-group">
+        <label>ANTENNA TYPE</label>
+        <select id="sim-antenna-type">
+            <option value="dipole">Dipole</option>
+            <option value="monopole">Monopole (Ground Plane)</option>
+            <option value="inverted-v">Inverted V</option>
+        </select>
+        <label id="sim-len-label">TOTAL LENGTH (M)</label>
+        <input type="number" id="sim-len" value="1.0">
         <label>FREQUENCY (MHz)</label>
         <input type="number" id="sim-freq" value="145.0">
-        <label>DIPOLE LENGTH (M)</label>
-        <input type="number" id="sim-len" value="1.0">
+        <div id="inverted-v-controls" style="display: none;">
+            <label>INVERTED V ANGLE (DEGREES FROM VERTICAL)</label>
+            <input type="number" id="sim-angle" value="45">
+        </div>
         <button onclick="runSimulation()">RUN SOLVER (MoM)</button>
     </div>
 
@@ -77,10 +87,10 @@
     scene.background = new THREE.Color(0x000000);
     
     const camera = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 0.1, 1000);
-    camera.position.z = 5;
-    camera.position.y = 2;
+    camera.position.set(2, 2, 5);
+    camera.lookAt(0, 0, 0);
     
-    const renderer = new THREE.WebGLRenderer();
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(container.clientWidth, container.clientHeight);
     container.appendChild(renderer.domElement);
     
@@ -91,12 +101,18 @@
     const gridHelper = new THREE.GridHelper(10, 20, 0x004400, 0x002200);
     scene.add(gridHelper);
 
-    // Antenna Geometry (Visual)
-    const material = new THREE.LineBasicMaterial({ color: 0xffffff });
-    const points = [new THREE.Vector3(0, -0.5, 0), new THREE.Vector3(0, 0.5, 0)];
-    const geometry = new THREE.BufferGeometry().setFromPoints(points);
-    const antennaLine = new THREE.Line(geometry, material);
-    scene.add(antennaLine);
+    // --- SHARED VISUALS ---
+    const antennaMaterial = new THREE.LineBasicMaterial({ color: 0xffffff, linewidth: 2 });
+    const antennaGroup = new THREE.Group();
+    scene.add(antennaGroup);
+    
+    const groundPlane = new THREE.Mesh(
+        new THREE.PlaneGeometry(10, 10),
+        new THREE.MeshBasicMaterial({ color: 0x002200, side: THREE.DoubleSide, transparent: true, opacity: 0.5 })
+    );
+    groundPlane.rotation.x = -Math.PI / 2;
+    groundPlane.visible = false;
+    scene.add(groundPlane);
 
     // Radiation Pattern Mesh
     let patternMesh = null;
@@ -114,6 +130,11 @@
         renderer.setSize(container.clientWidth, container.clientHeight);
     });
 
+    function createLine(p1, p2, material) {
+        const points = [new THREE.Vector3(...p1), new THREE.Vector3(...p2)];
+        const geo = new THREE.BufferGeometry().setFromPoints(points);
+        return new THREE.Line(geo, material);
+    }
 
     // --- PHYSICS ENGINE (MoM) IN JAVASCRIPT ---
 
@@ -133,6 +154,7 @@
             end = math.matrix(end);
             const vec = math.subtract(end, start);
             const length = math.norm(vec);
+            if (length === 0) return;
             const dl = length / num_segments;
             const unit_vec = math.divide(vec, length);
 
@@ -149,10 +171,15 @@
 
         solve() {
             const N = this.segments.length;
+            if (N === 0) {
+                this.currents = [];
+                return;
+            }
             let Z = math.zeros(N, N);
             let V = math.zeros(N, 1);
 
-            // Delta gap source at center segment
+            // Delta gap source at center segment of the 'segments' array.
+            // This works if segments are added symmetrically around the feedpoint.
             const mid_idx = Math.floor(N / 2);
             V.set([mid_idx, 0], math.complex(1.0, 0)); // 1V excitation
 
@@ -166,12 +193,11 @@
                     if (m === n) {
                         const a = this.segments[m].radius;
                         const dl = this.segments[m].length;
-                        // Approximate self-impedance component
                         Z.set([m, n], math.multiply(math.complex(0, 60), (math.log(dl / a) - 1)));
                     } else {
-                        // Mutual impedance (Green's function interaction)
                         const phase = math.exp(math.multiply(math.complex(0, -1), this.k * dist));
-                        const term1 = math.divide(math.multiply(math.complex(0, 377), phase), (4 * Math.PI * dist));
+                        // Avoid division by zero if segments overlap
+                        const term1 = dist > 0 ? math.divide(math.multiply(math.complex(0, 377), phase), (4 * Math.PI * dist)) : math.complex(0,0);
                         const Z_mn = math.multiply(term1, this.segments[m].length * this.segments[n].length);
                         Z.set([m, n], Z_mn);
                     }
@@ -180,11 +206,9 @@
 
             // Solve for Currents I = inv(Z) * V
             try {
-                // lusolve returns a column matrix. Flatten it to a 1D array.
                 this.currents = math.flatten(math.lusolve(Z, V)).toArray();
             } catch (e) {
                 console.error("Matrix solve failed:", e);
-                // Create a 1D array of zeros as a fallback.
                 this.currents = math.zeros(N, 1).toArray().flat();
             }
             
@@ -203,6 +227,8 @@
             let gain_pattern = [];
             let max_u = 0;
 
+            if (this.segments.length === 0 || this.currents.length === 0) return [];
+
             for (const theta of thetas) {
                 let row = [];
                 for (const phi of phis) {
@@ -218,11 +244,15 @@
                         const r_prime = seg.center;
                         
                         const phase_term = math.exp(math.multiply(math.complex(0, 1), this.k * math.dot(r_hat, r_prime)));
-                        const current_i = this.currents[i]; // lusolve result is a plain array
+                        const current_i = this.currents[i];
                         
                         const term = math.multiply(current_i, phase_term);
-                        const E_i = math.multiply(term, Math.sin(theta)); // Approx for vertical dipole
 
+                        // Project segment vector onto a plane perpendicular to r_hat to find E-field contribution
+                        const seg_vec = math.multiply(seg.orientation, seg.length);
+                        const E_vec_theta = math.dot(seg_vec, [Math.cos(theta) * Math.cos(phi), Math.cos(theta) * Math.sin(phi), -Math.sin(theta)]);
+                        
+                        const E_i = math.multiply(term, E_vec_theta);
                         E_total = math.add(E_total, E_i);
                     }
                     
@@ -242,27 +272,99 @@
     }
 
 
+    // --- UI INTERACTIVITY ---
+    const antennaTypeSelector = document.getElementById('sim-antenna-type');
+    const invertedVControls = document.getElementById('inverted-v-controls');
+    const lengthLabel = document.getElementById('sim-len-label');
+
+    function updateUIForAntennaType() {
+        const selectedType = antennaTypeSelector.value;
+
+        if (selectedType === 'inverted-v') {
+            invertedVControls.style.display = 'block';
+            lengthLabel.innerText = 'TOTAL LENGTH (M)';
+        } else {
+            invertedVControls.style.display = 'none';
+        }
+
+        if (selectedType === 'monopole') {
+            lengthLabel.innerText = 'ELEMENT LENGTH (M)';
+            groundPlane.visible = true;
+        } else {
+            groundPlane.visible = false;
+        }
+        
+        if (selectedType === 'dipole') {
+            lengthLabel.innerText = 'TOTAL LENGTH (M)';
+        }
+    }
+
+    antennaTypeSelector.addEventListener('change', updateUIForAntennaType);
+    
+    // Initial call to set correct UI state on page load
+    updateUIForAntennaType();
+
+
     // --- UI & SIMULATION LOGIC ---
 
     function runSimulation() {
         document.getElementById('loader').style.display = 'block';
         
-        // Use a timeout to allow the UI to update before the heavy computation starts
         setTimeout(() => {
+            const antennaType = document.getElementById('sim-antenna-type').value;
             const freq = parseFloat(document.getElementById('sim-freq').value);
             const length = parseFloat(document.getElementById('sim-len').value);
+            const angle = parseFloat(document.getElementById('sim-angle').value);
+            const wireRadius = 0.001;
+            const numSegments = 25; // Per wire/leg
 
-            // Visual update of antenna length
-            antennaLine.scale.y = length;
+            // Clear previous antenna visualization
+            while(antennaGroup.children.length > 0){ 
+                antennaGroup.remove(antennaGroup.children[0]); 
+            }
 
             try {
-                // Initialize and run the solver directly in the browser
                 const solver = new MoMSolver(freq);
-                const half_l = length / 2;
-                solver.add_wire([0, 0, -half_l], [0, 0, half_l], 0.001, 25);
-                solver.solve();
-                const pattern = solver.compute_far_field();
                 
+                // --- GEOMETRY DEFINITION (Z-up for solver) ---
+                switch(antennaType) {
+                    case 'dipole': {
+                        const half_l = length / 2;
+                        solver.add_wire([0, 0, -half_l], [0, 0, half_l], wireRadius, numSegments);
+                        // Visualize (Y-up for Three.js)
+                        antennaGroup.add(createLine([0, -half_l, 0], [0, half_l, 0], antennaMaterial));
+                        break;
+                    }
+                    case 'monopole': {
+                        // Use image theory: a monopole of length L is like a dipole of length 2L
+                        solver.add_wire([0, 0, -length], [0, 0, length], wireRadius, numSegments * 2);
+                        // Visualize only the monopole element
+                        antennaGroup.add(createLine([0, 0, 0], [0, length, 0], antennaMaterial));
+                        break;
+                    }
+                    case 'inverted-v': {
+                        const half_l = length / 2;
+                        const angle_rad = angle * Math.PI / 180;
+                        const p1 = [ half_l * Math.sin(angle_rad), 0, -half_l * Math.cos(angle_rad) ];
+                        const p2 = [ -half_l * Math.sin(angle_rad), 0, -half_l * Math.cos(angle_rad) ];
+                        const origin = [0, 0, 0];
+                        
+                        // Add wires from tip to center to keep feedpoint in the middle of segment array
+                        solver.add_wire(p1, origin, wireRadius, Math.floor(numSegments / 2));
+                        solver.add_wire(origin, p2, wireRadius, Math.floor(numSegments / 2));
+
+                        // Visualize (Y-up for Three.js) - swap Y and Z
+                        const v_p1 = [p1[0], p1[2], p1[1]];
+                        const v_p2 = [p2[0], p2[2], p2[1]];
+                        const v_origin = [0, 0, 0];
+                        antennaGroup.add(createLine(v_origin, v_p1, antennaMaterial));
+                        antennaGroup.add(createLine(v_origin, v_p2, antennaMaterial));
+                        break;
+                    }
+                }
+
+                solver.solve();
+                const pattern = solver.compute_far_field(45, 90);
                 visualizePattern(pattern);
 
             } catch(e) {
