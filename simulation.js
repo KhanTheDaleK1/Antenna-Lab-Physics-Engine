@@ -53,12 +53,6 @@ function switchTab(tabId) {
 const container = document.getElementById('canvas-container');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x050608); 
-// Add lights so cylinder geometry is visible.
-const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-scene.add(ambientLight);
-const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
-dirLight.position.set(5, 10, 7);
-scene.add(dirLight);
 
 const camera = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 0.1, 1000);
 camera.position.set(2, 2, 5);
@@ -73,6 +67,12 @@ controls.enableDamping = true;
 
 const gridHelper = new THREE.GridHelper(10, 20, 0x1f2833, 0x050608);
 scene.add(gridHelper);
+// Add lights so cylinder geometry is visible.
+const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+scene.add(ambientLight);
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+dirLight.position.set(5, 10, 7);
+scene.add(dirLight);
 
 const antennaMaterial = new THREE.LineBasicMaterial({ color: 0x00f2ff, linewidth: 2 });
 const antennaGroup = new THREE.Group();
@@ -103,12 +103,12 @@ function createLine(p1, p2, colorHex) {
     const v1 = new THREE.Vector3(...p1);
     const v2 = new THREE.Vector3(...p2);
     const distance = v1.distanceTo(v2);
-    const cylinderGeo = new THREE.CylinderGeometry(0.005, 0.005, distance, 8);
     const midPoint = new THREE.Vector3().addVectors(v1, v2).multiplyScalar(0.5);
-    const cylinder = new THREE.Mesh(
-        cylinderGeo,
-        new THREE.MeshLambertMaterial({ color: colorHex })
-    );
+    const geometry = new THREE.CylinderGeometry(0.005, 0.005, distance, 8);
+    const material = new THREE.MeshLambertMaterial({ color: colorHex });
+    const cylinder = new THREE.Mesh(geometry, material);
+    const direction = new THREE.Vector3().subVectors(v2, v1).normalize();
+    const arrow = new THREE.ArrowHelper(direction, v1);
     cylinder.position.copy(midPoint);
     cylinder.lookAt(v2);
     cylinder.rotateX(Math.PI / 2);
@@ -337,20 +337,26 @@ function updateUIForAntennaType() {
 
 // --- MAIN SIMULATION ---
 function runSimulation() {
-    const loader = getUIElement('loader'); if (loader) loader.style.display = 'flex';
+    const loader = getUIElement('loader');
+    if (loader) loader.style.display = 'flex';
     setMathReadout('wire');
     setTimeout(() => {
-        const type = getUIElement('sim-antenna-type').value, freq = parseFloat(getUIElement('sim-freq').value), length = parseFloat(getUIElement('sim-len').value);
-        const p_w = parseFloat(getUIElement('sim-power').value), dist = parseFloat(getUIElement('sim-dist').value);
+        const type = getUIElement('sim-antenna-type').value;
+        const freq = parseFloat(getUIElement('sim-freq').value);
+        const length = parseFloat(getUIElement('sim-len').value);
+        const p_w = parseFloat(getUIElement('sim-power').value);
+        const dist = parseFloat(getUIElement('sim-dist').value);
         while(antennaGroup.children.length > 0) antennaGroup.remove(antennaGroup.children[0]);
         try {
             const solver = new MoMSolver(freq);
             let feed = null;
+            const wireRadius = 0.002;
+
             if (type === 'dipole') {
-                solver.add_wire([0, -length/2, 0], [0, length/2, 0], 0.002, 21);
+                solver.add_wire([0, -length/2, 0], [0, length/2, 0], wireRadius, 21);
             } else if (type === 'monopole') {
-                solver.add_wire([0, 0, 0], [0, length, 0], 0.002, 11);
-                solver.add_wire([0, -length, 0], [0, 0, 0], 0.002, 11);
+                solver.add_wire([0, 0, 0], [0, length, 0], wireRadius, 11);
+                solver.add_wire([0, -length, 0], [0, 0, 0], wireRadius, 11);
                 feed = [10, 11];
             } else if (type === 'inverted-v') {
                 const angle = parseFloat(getUIElement('sim-angle').value || '45');
@@ -358,55 +364,72 @@ function runSimulation() {
                 const halfL = length / 2;
                 const p1 = [ halfL * Math.sin(angleRad), -halfL * Math.cos(angleRad), 0 ];
                 const p2 = [ -halfL * Math.sin(angleRad), -halfL * Math.cos(angleRad), 0 ];
-                solver.add_wire(p1, [0, 0, 0], 0.002, 11);
-                solver.add_wire([0, 0, 0], p2, 0.002, 11);
+                solver.add_wire(p1, [0, 0, 0], wireRadius, 11);
+                solver.add_wire([0, 0, 0], p2, wireRadius, 11);
                 feed = [10, 11];
             } else if (type === 'yagi-uda') {
                 const lambda = solver.lambda_;
                 const refLen = length * 1.05;
                 const dirLen = length * 0.95;
                 const spacing = 0.2 * lambda;
-                solver.add_wire([-spacing, -refLen/2, 0], [-spacing, refLen/2, 0], 0.002, 21);
-                solver.add_wire([0, -length/2, 0], [0, length/2, 0], 0.002, 21);
-                feed = [Math.floor(21 + 21/2)];
+                solver.add_wire([-spacing, -refLen/2, 0], [-spacing, refLen/2, 0], wireRadius, 15);
+                solver.add_wire([0, -length/2, 0], [0, length/2, 0], wireRadius, 15);
+                feed = [15 + 7];
                 const directors = parseInt(getUIElement('yagi-directors').value);
                 for(let i=1; i<=directors; i++) {
-                    const dPos = spacing * (i + 1);
-                    solver.add_wire([dPos, -dirLen/2, 0], [dPos, dirLen/2, 0], 0.002, 21);
+                    const dPos = spacing * i;
+                    solver.add_wire([dPos, -dirLen/2, 0], [dPos, dirLen/2, 0], wireRadius, 15);
                 }
             }
+
             solver.solve(feed);
             const perf = solver.compute_performance();
             visualizePattern(perf.gainPattern);
-            solver.segments.forEach(s => {
+
+            solver.segments.forEach((s, idx) => {
                 if (type === 'monopole' && s.center.get([1]) < 0) return;
-                antennaGroup.add(createLine(s.p1.toArray(), s.p2.toArray(), 0x00f2ff));
+                let color = 0xffffff;
+                if (feed && (feed.includes(idx) || feed.includes(idx - 1))) color = 0x00f2ff;
+                antennaGroup.add(createLine(s.p1.toArray(), s.p2.toArray(), color));
             });
-            const ep = new PolarPlotter('canvas-e-plane'), hp = new PolarPlotter('canvas-h-plane');
-            const eData = [], hData = [];
-            const thetaSteps = 30;
-            const phiSteps = 60;
-            const thetaMid = Math.floor(thetaSteps / 2);
-            const phi0 = 0;
-            const phi180 = Math.floor(phiSteps / 2);
-            for (let p = 0; p < phiSteps; p++) {
-                const angle = (p / (phiSteps - 1)) * 2 * Math.PI;
-                eData.push({ angle: angle, gain: perf.gainPattern[thetaMid][p] });
-            }
-            for (let t = 0; t < thetaSteps; t++) {
-                const angle = (t / (thetaSteps - 1)) * Math.PI;
-                hData.push({ angle: angle, gain: perf.gainPattern[t][phi0] });
-            }
-            for (let t = thetaSteps - 1; t >= 0; t--) {
-                const angle = Math.PI + ((thetaSteps - 1 - t) / (thetaSteps - 1)) * Math.PI;
-                hData.push({ angle: angle, gain: perf.gainPattern[t][phi180] });
-            }
-            ep.drawPattern(eData);
-            hp.drawPattern(hData);
-            const Z = perf.inputImpedance, gain_dbi = 10 * Math.log10(perf.maxGain + 1e-9);
-            getUIElement('sim-results').innerText = `INPUT Z: ${Z.re.toFixed(1)} ${Z.im<0?'-':'+'} j${Math.abs(Z.im).toFixed(1)} ohm\nGAIN:    ${gain_dbi.toFixed(2)} dBi\nFIELD:   ${Math.sqrt(p_w*perf.maxGain*377/(4*Math.PI*dist*dist)).toFixed(3)} V/m @ ${dist}m`;
-        } catch(e) { console.error(e); } finally { if (loader) loader.style.display = 'none'; }
+
+            updatePolarCuts(perf.gainPattern);
+            const Z = perf.inputImpedance;
+            const gain_dbi = 10 * Math.log10(perf.maxGain + 1e-9);
+            getUIElement('sim-results').innerText =
+                `INPUT Z: ${Z.re.toFixed(1)} ${Z.im<0?'-':'+'} j${Math.abs(Z.im).toFixed(1)} ohm\n` +
+                `GAIN:    ${gain_dbi.toFixed(2)} dBi\n` +
+                `FIELD:   ${Math.sqrt(p_w*perf.maxGain*377/(4*Math.PI*dist*dist)).toFixed(3)} V/m`;
+        } catch(e) {
+            console.error(e);
+            alert("Simulation Error: " + e.message);
+        } finally {
+            if (loader) loader.style.display = 'none';
+        }
     }, 50);
+}
+
+function updatePolarCuts(gainPattern) {
+    const ePlotter = new PolarPlotter('canvas-e-plane');
+    const hPlotter = new PolarPlotter('canvas-h-plane');
+    if (!gainPattern || gainPattern.length === 0) return;
+
+    const centerTheta = Math.floor(gainPattern.length / 2);
+    const centerPhi = 0;
+    const eData = [];
+    const hData = [];
+
+    for (let p = 0; p < gainPattern[0].length; p++) {
+        const ang = (p / gainPattern[0].length) * 2 * Math.PI;
+        hData.push({ angle: ang, gain: gainPattern[centerTheta][p] });
+    }
+    for (let t = 0; t < gainPattern.length; t++) {
+        const ang = (t / gainPattern.length) * Math.PI;
+        eData.push({ angle: ang, gain: gainPattern[t][centerPhi] });
+        eData.push({ angle: ang + Math.PI, gain: gainPattern[gainPattern.length - 1 - t][Math.floor(gainPattern[0].length/2)] });
+    }
+    ePlotter.drawPattern(eData);
+    hPlotter.drawPattern(hData);
 }
 
 function startFrequencySweep() {
