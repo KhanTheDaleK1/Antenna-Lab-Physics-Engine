@@ -192,11 +192,12 @@ class MoMSolver {
                     const greens_no_phase = dist > 0 ? (1 / (4 * Math.PI * dist)) : 0;
                     const greens = dist > 0 ? math.divide(phase, (4 * Math.PI * dist)) : 0;
                     
-                    let Z_vector = math.multiply(math.complex(0, this.omega * this.mu0 * this.segments[m].length), greens_no_phase);
+                    // Z_vector = j*w*mu * length_m * length_n * G * orientation_dot
+                    let Z_vector = math.multiply(math.complex(0, this.omega * this.mu0 * this.segments[m].length), greens);
+                    Z_vector = math.multiply(Z_vector, this.segments[n].length); // Fix: Multiply by source length
+                    
                     const orientation_dot = math.dot(this.segments[m].orientation.toArray(), this.segments[n].orientation.toArray());
                     Z_vector = math.multiply(Z_vector, orientation_dot);
-                    // Outgoing wave kernel: exp(-j k r)
-                    Z_vector = math.multiply(Z_vector, phase);
 
                     // Scalar Potential Term (Derivative term)
                     // d^2G/ds^2 approx using finite difference along source segment 'n'
@@ -219,11 +220,11 @@ class MoMSolver {
                     const term2 = math.multiply(greens, 2);
                     const diff2 = math.divide(math.subtract(term1, term2), epsilon * epsilon);
                     
-                    // Z_scalar = (1 / (j*w*eps)) * G'' * length
-                    // 1/(j*w*eps) = -j / (w*eps).  k = w * sqrt(mu*eps) => eps = k^2 / (w^2 * mu)
-                    // Coeff = -j * (w^2 * mu) / (w * k^2) = -j * w * mu / k^2
+                    // Z_scalar = (1 / (j*w*eps)) * G'' * length_m * length_n
+                    // Coeff = -j * w * mu / k^2
                     const coeff_scalar = math.divide(math.complex(0, -this.omega * this.mu0 * this.segments[m].length), this.k * this.k);
-                    const Z_scalar = math.multiply(coeff_scalar, diff2);
+                    let Z_scalar = math.multiply(coeff_scalar, diff2);
+                    Z_scalar = math.multiply(Z_scalar, this.segments[n].length); // Fix: Multiply by source length
                     
                     Z.set([m, n], math.add(Z_vector, Z_scalar));
                 }
