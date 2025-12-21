@@ -139,10 +139,13 @@ class MoMSolver {
     }
 
     solve(feed_indices) {
+        console.log("MoMSolver.solve v2 running");
         const N = this.segments.length;
         if (N === 0) return;
 
-        // Note: Using math.zeros(N, N) without 'complex' arg as it's not a valid type string in mathjs zeros()
+        // Ensure we strictly use (rows, cols) dimensions. 
+        // math.js 12.x zeros() signature is zeros(m, n, format?). 
+        // We omit format to default to dense, which supports complex numbers upon assignment.
         let Z = math.zeros(N, N);
         let V = math.zeros(N, 1);
 
