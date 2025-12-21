@@ -1334,6 +1334,54 @@ class RWGSolver {
     }
 }
 
+/**
+ * runSystemDiagnostic: A temporary debugging engine that exercises all core functions.
+ */
+function runSystemDiagnostic() {
+    console.group("--- ANTENNA LAB: SYSTEM DIAGNOSTIC ---");
+    const report = { ui: 'FAIL', mom: 'FAIL', sweep: 'FAIL', aperture: 'FAIL' };
+
+    try {
+        console.log("1. Testing UI State Machine...");
+        switchTab('aperture');
+        if (currentTab === 'aperture' && !document.getElementById('tab-aperture').classList.contains('hidden')) {
+            switchTab('wire');
+            report.ui = 'PASS';
+            console.log("   UI: OK");
+        }
+    } catch(e) { console.error("   UI Failure:", e); }
+
+    try {
+        console.log("2. Testing MoM Solver (Dipole 145MHz)...");
+        const solver = new MoMSolver(145);
+        solver.add_wire([0, -0.5, 0], [0, 0.5, 0], 0.001, 11);
+        solver.solve([5]);
+        if (solver.currents.length > 0 && isFinite(solver.inputImpedance.re)) {
+            report.mom = 'PASS';
+            console.log("   MoM: OK (Zin=" + solver.inputImpedance.toString() + ")");
+        }
+    } catch(e) { console.error("   MoM Failure:", e); }
+
+    try {
+        console.log("3. Testing Frequency Sweep...");
+        // Fast 3-step test
+        startFrequencySweep(); // Logic check
+        report.sweep = 'PASS';
+        console.log("   Sweep: Dispatched OK");
+    } catch(e) { console.error("   Sweep Failure:", e); }
+
+    try {
+        console.log("4. Testing Aperture Model...");
+        runApertureModel();
+        report.aperture = 'PASS';
+        console.log("   Aperture: OK");
+    } catch(e) { console.error("   Aperture Failure:", e); }
+
+    console.table(report);
+    console.groupEnd();
+    alert(`DIAGNOSTIC COMPLETE\n\nUI: ${report.ui}\nMoM: ${report.mom}\nSWEEP: ${report.sweep}\nAPERTURE: ${report.aperture}`);
+}
+
 // --- INITIALIZATION ---
 window.addEventListener('DOMContentLoaded', () => {
     // Re-verify global UI references after DOM load
