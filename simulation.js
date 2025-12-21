@@ -894,7 +894,9 @@ function visualizeAperturePattern(hpbw_deg) {
         }
     }
     
-    particleMat.setAttribute('color', new THREE.Float32BufferAttribute(particleColors, 3));
+    particleGeo.setAttribute('position', new THREE.Float32BufferAttribute(particlePos, 3));
+    particleGeo.setAttribute('color', new THREE.Float32BufferAttribute(particleColors, 3));
+    
     const particleMatObj = new THREE.PointsMaterial({ size: 0.05, vertexColors: true });
     patternMesh = new THREE.Points(particleGeo, particleMatObj);
     
