@@ -90,6 +90,14 @@ window.addEventListener('resize', () => {
     renderer.setSize(container.clientWidth, container.clientHeight);
 });
 
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./service-worker.js').catch(err => {
+            console.warn('Service worker registration failed:', err);
+        });
+    });
+}
+
 function createLine(p1, p2, material) {
     const points = [new THREE.Vector3(...p1), new THREE.Vector3(...p2)];
     const geo = new THREE.BufferGeometry().setFromPoints(points);
