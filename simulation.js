@@ -400,16 +400,13 @@ class MoMSolver {
 
 
 // --- UI INTERACTIVITY ---
-const antennaTypeSelector = document.getElementById('sim-antenna-type');
-const invertedVControls = document.getElementById('inverted-v-controls');
-const yagiUdaControls = document.getElementById('yagi-uda-controls');
-const lengthLabel = document.getElementById('sim-len-label');
-const mathHud = document.getElementById('sim-math');
-const colorScale = document.getElementById('color-scale');
-const colorScaleMax = document.getElementById('color-scale-max');
-const colorScaleMin = document.getElementById('color-scale-min');
+
+function getUIElement(id) {
+    return document.getElementById(id);
+}
 
 function setMathReadout(mode) {
+    const mathHud = getUIElement('sim-math');
     if (!mathHud) return;
 
     if (mode === 'aperture') {
@@ -431,11 +428,14 @@ function setMathReadout(mode) {
 }
 
 function setColorScaleVisibility(show) {
+    const colorScale = getUIElement('color-scale');
     if (!colorScale) return;
-    colorScale.classList.toggle('color-scale-hidden', !show);
+    colorScale.classList.toggle('hidden', !show);
 }
 
 function setColorScaleLabels(maxDb, minDb) {
+    const colorScaleMax = getUIElement('color-scale-max');
+    const colorScaleMin = getUIElement('color-scale-min');
     if (!colorScaleMax || !colorScaleMin) return;
     colorScaleMax.innerText = `${maxDb.toFixed(0)} dB`;
     colorScaleMin.innerText = `${minDb.toFixed(0)} dB`;
@@ -445,10 +445,17 @@ function setColorScaleLabels(maxDb, minDb) {
  * Updates UI control visibility and labels based on the selected antenna type.
  */
 function updateUIForAntennaType() {
-    const selectedType = antennaTypeSelector.value;
+    const selector = getUIElement('sim-antenna-type');
+    const invertedV = getUIElement('inverted-v-controls');
+    const yagiUda = getUIElement('yagi-uda-controls');
+    const lengthLabel = getUIElement('sim-len-label');
 
-    invertedVControls.classList.toggle('hidden', selectedType !== 'inverted-v');
-    yagiUdaControls.classList.toggle('hidden', selectedType !== 'yagi-uda');
+    if (!selector || !invertedV || !yagiUda || !lengthLabel) return;
+
+    const selectedType = selector.value;
+
+    invertedV.classList.toggle('hidden', selectedType !== 'inverted-v');
+    yagiUda.classList.toggle('hidden', selectedType !== 'yagi-uda');
     
     if (currentTab === 'wire' && selectedType === 'monopole') {
         groundPlane.visible = true;
@@ -462,7 +469,9 @@ function updateUIForAntennaType() {
         }
     }
 }
-antennaTypeSelector.addEventListener('change', updateUIForAntennaType);
+
+// Add event listener at the bottom during init
+// antennaTypeSelector.addEventListener('change', updateUIForAntennaType); // To be moved
 
 
 // --- MAIN SIMULATION (Wire Antennas) ---
@@ -1386,6 +1395,11 @@ function runSystemDiagnostic() {
 window.addEventListener('DOMContentLoaded', () => {
     // Re-verify global UI references after DOM load
     const initUI = () => {
+        const selector = document.getElementById('sim-antenna-type');
+        if (selector) {
+            selector.addEventListener('change', updateUIForAntennaType);
+        }
+
         switchTab('wire');
         updateUIForAntennaType();
         setMathReadout('wire');
