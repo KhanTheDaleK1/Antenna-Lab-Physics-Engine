@@ -53,6 +53,12 @@ function switchTab(tabId) {
 const container = document.getElementById('canvas-container');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x050608); 
+// Add lights so cylinder geometry is visible.
+const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+scene.add(ambientLight);
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+dirLight.position.set(5, 10, 7);
+scene.add(dirLight);
 
 const camera = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 0.1, 1000);
 camera.position.set(2, 2, 5);
@@ -93,10 +99,20 @@ window.addEventListener('resize', () => {
     renderer.setSize(container.clientWidth, container.clientHeight);
 });
 
-function createLine(p1, p2, material) {
-    const points = [new THREE.Vector3(...p1), new THREE.Vector3(...p2)];
-    const geo = new THREE.BufferGeometry().setFromPoints(points);
-    return new THREE.Line(geo, material);
+function createLine(p1, p2, colorHex) {
+    const v1 = new THREE.Vector3(...p1);
+    const v2 = new THREE.Vector3(...p2);
+    const distance = v1.distanceTo(v2);
+    const cylinderGeo = new THREE.CylinderGeometry(0.005, 0.005, distance, 8);
+    const midPoint = new THREE.Vector3().addVectors(v1, v2).multiplyScalar(0.5);
+    const cylinder = new THREE.Mesh(
+        cylinderGeo,
+        new THREE.MeshLambertMaterial({ color: colorHex })
+    );
+    cylinder.position.copy(midPoint);
+    cylinder.lookAt(v2);
+    cylinder.rotateX(Math.PI / 2);
+    return cylinder;
 }
 
 // --- VISUALIZATION CLASSES ---
@@ -330,27 +346,42 @@ function runSimulation() {
         try {
             const solver = new MoMSolver(freq);
             let feed = null;
-            if (type === 'dipole') { solver.add_wire([0, -length/2, 0], [0, length/2, 0], 0.001, 21); }
-            else if (type === 'monopole') { solver.add_wire([0, 0, 0], [0, length, 0], 0.001, 21); feed = [0]; }
-            else if (type === 'inverted-v') {
+            if (type === 'dipole') {
+                solver.add_wire([0, -length/2, 0], [0, length/2, 0], 0.002, 21);
+            } else if (type === 'monopole') {
+                solver.add_wire([0, 0, 0], [0, length, 0], 0.002, 11);
+                solver.add_wire([0, -length, 0], [0, 0, 0], 0.002, 11);
+                feed = [10, 11];
+            } else if (type === 'inverted-v') {
                 const angle = parseFloat(getUIElement('sim-angle').value || '45');
                 const angleRad = angle * Math.PI / 180;
                 const halfL = length / 2;
                 const p1 = [ halfL * Math.sin(angleRad), -halfL * Math.cos(angleRad), 0 ];
                 const p2 = [ -halfL * Math.sin(angleRad), -halfL * Math.cos(angleRad), 0 ];
-                solver.add_wire(p1, [0, 0, 0], 0.001, 10);
-                solver.add_wire([0, 0, 0], p2, 0.001, 10);
-                feed = [9, 10];
+                solver.add_wire(p1, [0, 0, 0], 0.002, 11);
+                solver.add_wire([0, 0, 0], p2, 0.002, 11);
+                feed = [10, 11];
             } else if (type === 'yagi-uda') {
                 const lambda = solver.lambda_;
-                solver.add_wire([-0.25*lambda, -0.479*lambda/2, 0], [-0.25*lambda, 0.479*lambda/2, 0], 0.001, 21);
-                solver.add_wire([0, -length/2, 0], [0, length/2, 0], 0.001, 21);
+                const refLen = length * 1.05;
+                const dirLen = length * 0.95;
+                const spacing = 0.2 * lambda;
+                solver.add_wire([-spacing, -refLen/2, 0], [-spacing, refLen/2, 0], 0.002, 21);
+                solver.add_wire([0, -length/2, 0], [0, length/2, 0], 0.002, 21);
                 feed = [Math.floor(21 + 21/2)];
                 const directors = parseInt(getUIElement('yagi-directors').value);
-                for(let i=1; i<=directors; i++) solver.add_wire([0.25*lambda*i, -0.44*lambda/2, 0], [0.25*lambda*i, 0.44*lambda/2, 0], 0.001, 21);
+                for(let i=1; i<=directors; i++) {
+                    const dPos = spacing * (i + 1);
+                    solver.add_wire([dPos, -dirLen/2, 0], [dPos, dirLen/2, 0], 0.002, 21);
+                }
             }
-            solver.solve(feed); const perf = solver.compute_performance(); visualizePattern(perf.gainPattern);
-            solver.segments.forEach(s => antennaGroup.add(createLine(s.p1.toArray(), s.p2.toArray(), antennaMaterial)));
+            solver.solve(feed);
+            const perf = solver.compute_performance();
+            visualizePattern(perf.gainPattern);
+            solver.segments.forEach(s => {
+                if (type === 'monopole' && s.center.get([1]) < 0) return;
+                antennaGroup.add(createLine(s.p1.toArray(), s.p2.toArray(), 0x00f2ff));
+            });
             const ep = new PolarPlotter('canvas-e-plane'), hp = new PolarPlotter('canvas-h-plane');
             const eData = [], hData = [];
             const thetaSteps = 30;
