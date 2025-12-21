@@ -321,20 +321,20 @@ function setMathReadout(mode) {
 
     if (mode === 'aperture') {
         mathHud.innerText =
-            "G = eta * (pi * D / lambda)^2\n" +
-            "HPBW ~= 70 * (lambda / D)\n" +
-            "EIRP = P_tx * G\n" +
-            "S = EIRP / (4 * pi * r^2)\n" +
-            "|E| = sqrt(S * Z0)";
+            "G = η ⋅ (π ⋅ D / λ)²\n" +
+            "HPBW ≈ 70° ⋅ (λ / D)\n" +
+            "EIRP = Pₜₓ ⋅ G\n" +
+            "S = EIRP / (4π ⋅ r²)\n" +
+            "|E| = √(S ⋅ Z₀)";
         return;
     }
 
     mathHud.innerText =
-        "Z * I = -V\n" +
-        "Z_mn = j*omega*mu0 * int int G(R) (dl_m dot dl_n)\n" +
-        "G(R) = exp(-j*k*R) / (4*pi*R)\n" +
-        "Z_nn ~= -j * Z0 / (2*pi * tan(k*delta/2))\n" +
-        "E_theta = sum I_n * exp(j*k*r_hat dot r_n) * (u_n dot theta_hat)";
+        "[Z] ⋅ [I] = -[V]\n" +
+        "Zₘₙ = jωμ₀ ∬ G(R) (dℓₘ ⋅ dℓₙ)\n" +
+        "G(R) = e⁻ʲᵏᴿ / (4πR)\n" +
+        "Zₙₙ ≈ -j ⋅ Z₀ / (2π ⋅ tan(kΔ/2))\n" +
+        "E_θ = Σ Iₙ ⋅ eʲᵏʳ̂⋅ʳⁿ ⋅ (uₙ ⋅ θ̂)";
 }
 
 function setColorScaleVisibility(show) {
