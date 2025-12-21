@@ -163,6 +163,11 @@ class MoMSolver {
         });
         
         for (let m = 0; m < N; m++) {
+            // Pocklington MoM fill: Z_mn = (1/j*w*eps) * ( d^2/dz^2 + k^2 ) G
+            // We use numerical differentiation for the d^2/dz^2 term.
+            // Z_vector ~ j*w*mu * G (matches k^2 term)
+            // Z_scalar ~ (1/j*w*eps) * G'' 
+            
             for (let n = 0; n < N; n++) {
                 const rm = this.segments[m].center;
                 const rn = this.segments[n].center;
@@ -171,14 +176,46 @@ class MoMSolver {
                 if (m === n) {
                     const a = this.segments[m].radius;
                     const l = this.segments[m].length;
-                    const shapeFactor = math.log(l / a);
+                    const shapeFactor = 2 * math.log(l / a);
+                    // Self-term approximation
                     Z.set([m,n], math.multiply(math.complex(0, (this.Z0 * this.k * l) / (2*Math.PI)), shapeFactor));
                 } else {
+                    // Vector Potential Term (k^2 term)
                     const phase = math.exp(math.multiply(math.complex(0, -this.k), dist));
                     const greens = dist > 0 ? math.divide(phase, (4 * Math.PI * dist)) : 0;
-                    let Z_mn = math.multiply(math.complex(0, this.omega * this.mu0 * this.segments[m].length), greens);
-                    Z_mn = math.multiply(Z_mn, math.dot(this.segments[m].orientation.toArray(), this.segments[n].orientation.toArray()));
-                    Z.set([m, n], Z_mn);
+                    
+                    let Z_vector = math.multiply(math.complex(0, this.omega * this.mu0 * this.segments[m].length), greens);
+                    const orientation_dot = math.dot(this.segments[m].orientation.toArray(), this.segments[n].orientation.toArray());
+                    Z_vector = math.multiply(Z_vector, orientation_dot);
+
+                    // Scalar Potential Term (Derivative term)
+                    // d^2G/ds^2 approx using finite difference along source segment 'n'
+                    const epsilon = 1e-5;
+                    const vec_n = this.segments[n].orientation;
+                    const rn_plus = math.add(rn, math.multiply(vec_n, epsilon));
+                    const rn_minus = math.subtract(rn, math.multiply(vec_n, epsilon));
+                    
+                    const dist_plus = math.norm(math.subtract(rm, rn_plus));
+                    const dist_minus = math.norm(math.subtract(rm, rn_minus));
+                    
+                    const phase_plus = math.exp(math.multiply(math.complex(0, -this.k), dist_plus));
+                    const greens_plus = math.divide(phase_plus, (4 * Math.PI * dist_plus));
+                    
+                    const phase_minus = math.exp(math.multiply(math.complex(0, -this.k), dist_minus));
+                    const greens_minus = math.divide(phase_minus, (4 * Math.PI * dist_minus));
+                    
+                    // G'' = (G+ - 2G + G-) / eps^2
+                    const term1 = math.add(greens_plus, greens_minus);
+                    const term2 = math.multiply(greens, 2);
+                    const diff2 = math.divide(math.subtract(term1, term2), epsilon * epsilon);
+                    
+                    // Z_scalar = (1 / (j*w*eps)) * G'' * length
+                    // 1/(j*w*eps) = -j / (w*eps).  k = w * sqrt(mu*eps) => eps = k^2 / (w^2 * mu)
+                    // Coeff = -j * (w^2 * mu) / (w * k^2) = -j * w * mu / k^2
+                    const coeff_scalar = math.divide(math.complex(0, -this.omega * this.mu0 * this.segments[m].length), this.k * this.k);
+                    const Z_scalar = math.multiply(coeff_scalar, diff2);
+                    
+                    Z.set([m, n], math.add(Z_vector, Z_scalar));
                 }
             }
         }
@@ -217,18 +254,20 @@ class MoMSolver {
         const d_theta = Math.PI / (theta_steps - 1);
         const d_phi = (2 * Math.PI) / (phi_steps - 1);
 
+        // Radiated power integral: P_rad = int int U(theta,phi) sin(theta) dtheta dphi
         for (const theta of thetas) {
             let row = [];
             for (const phi of phis) {
-                const r_hat = [Math.sin(theta) * Math.cos(phi), Math.sin(theta) * Math.sin(phi), Math.cos(theta)];
+                const r_hat = [Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi)];
                 let E_theta = math.complex(0, 0);
 
                 for (let i = 0; i < this.segments.length; i++) {
+                    // Far-field sum: E_theta = sum I_i * exp(j k r_hat dot r_i) * (u_i dot theta_hat)
                     const seg = this.segments[i];
                     const I_i = this.currents[i];
                     const phase = math.exp(math.multiply(math.complex(0, this.k), math.dot(r_hat, seg.center.toArray())));
                     
-                    const orientation_dot_theta_hat = seg.orientation.get([0]) * Math.cos(theta) * Math.cos(phi) + seg.orientation.get([1]) * Math.cos(theta) * Math.sin(phi) - seg.orientation.get([2]) * Math.sin(theta);
+                    const orientation_dot_theta_hat = seg.orientation.get([0]) * Math.cos(theta) * Math.cos(phi) - seg.orientation.get([1]) * Math.sin(theta) + seg.orientation.get([2]) * Math.cos(theta) * Math.sin(phi);
                     const E_i = math.multiply(I_i, math.multiply(phase, orientation_dot_theta_hat));
                     E_theta = math.add(E_theta, E_i);
                 }
@@ -283,7 +322,7 @@ function updateUIForAntennaType() {
         }
     }
 }
-anternaTypeSelector.addEventListener('change', updateUIForAntennaType);
+antennaTypeSelector.addEventListener('change', updateUIForAntennaType);
 
 
 // --- MAIN SIMULATION (Wire Antennas) ---
@@ -315,75 +354,83 @@ function runSimulation() {
             switch(antennaType) {
                 case 'dipole': {
                     const half_l = length / 2;
-                    solver.add_wire([0, 0, -half_l], [0, 0, half_l], wireRadius, numSegments);
+                    solver.add_wire([0, -half_l, 0], [0, half_l, 0], wireRadius, numSegments);
                     antennaGroup.add(createLine([0, -half_l, 0], [0, half_l, 0], antennaMaterial));
                     break;
                 }
                 case 'monopole': {
-                    solver.add_wire([0, 0, -length], [0, 0, length], wireRadius, numSegments * 2);
-                    feed_indices = [numSegments]; 
+                    solver.add_wire([0, 0, 0], [0, length, 0], wireRadius, numSegments);
+                    feed_indices = [0];
                     antennaGroup.add(createLine([0, 0, 0], [0, length, 0], antennaMaterial));
                     break;
                 }
                 case 'inverted-v': {
                     const half_l = length / 2;
                     const angle_rad = angle * Math.PI / 180;
-                    const p1_end = [ half_l * Math.sin(angle_rad), 0, -half_l * Math.cos(angle_rad) ];
-                    const p2_end = [ -half_l * Math.sin(angle_rad), 0, -half_l * Math.cos(angle_rad) ];
+                    const p1_end = [ half_l * Math.sin(angle_rad), -half_l * Math.cos(angle_rad), 0 ];
+                    const p2_end = [ -half_l * Math.sin(angle_rad), -half_l * Math.cos(angle_rad), 0 ];
                     const origin = [0, 0, 0];
                     
                     const leg1_segs = solver.add_wire(p1_end, origin, wireRadius, Math.floor(numSegments / 2));
                     solver.add_wire(origin, p2_end, wireRadius, Math.floor(numSegments / 2));
                     feed_indices = [leg1_segs -1, leg1_segs];
 
-                    const v_p1 = [p1_end[0], p1_end[2], p1_end[1]];
-                    const v_p2 = [p2_end[0], p2_end[2], p2_end[1]];
-                    antennaGroup.add(createLine([0,0,0], v_p1, antennaMaterial));
-                    antennaGroup.add(createLine([0,0,0], v_p2, antennaMaterial));
+                    antennaGroup.add(createLine([0,0,0], p1_end, antennaMaterial));
+                    antennaGroup.add(createLine([0,0,0], p2_end, antennaMaterial));
                     break;
                 }
-                case 'yagi-uda': {
-                    let totalSegments = 0;
-                    const reflector_len = 0.479 * lambda;
-                    const reflector_pos = -0.25 * lambda;
-                    totalSegments += solver.add_wire([reflector_pos, 0, -reflector_len/2], [reflector_pos, 0, reflector_len/2], wireRadius, numSegments);
-                    antennaGroup.add(createLine([reflector_pos, -reflector_len/2, 0], [reflector_pos, reflector_len/2, 0], antennaMaterial));
+                    case 'yagi-uda': {
+                        let totalSegments = 0;
+                        // Design based on User's Driven Element Length to ensure correct ratios
+                        // Reflector = 5% longer, Directors = 5% shorter
+                        const reflector_len = length * 1.05;
+                        const reflector_pos = -0.25 * lambda;
+                        totalSegments += solver.add_wire([reflector_pos, -reflector_len/2, 0], [reflector_pos, reflector_len/2, 0], wireRadius, numSegments);
+                        antennaGroup.add(createLine([reflector_pos, -reflector_len/2, 0], [reflector_pos, reflector_len/2, 0], antennaMaterial));
 
-                    const driven_len = length;
-                    const driven_pos = 0;
-                    const drivenSegments = solver.add_wire([driven_pos, 0, -driven_len/2], [driven_pos, 0, driven_len/2], wireRadius, numSegments);
-                    antennaGroup.add(createLine([driven_pos, -driven_len/2, 0], [driven_pos, driven_len/2, 0], antennaMaterial));
-                    
-                    feed_indices = [totalSegments + Math.floor(drivenSegments / 2)];
-                    totalSegments += drivenSegments;
+                        const driven_len = length;
+                        const driven_pos = 0;
+                        const drivenSegments = solver.add_wire([driven_pos, -driven_len/2, 0], [driven_pos, driven_len/2, 0], wireRadius, numSegments);
+                        antennaGroup.add(createLine([driven_pos, -driven_len/2, 0], [driven_pos, driven_len/2, 0], antennaMaterial));
+                        
+                        feed_indices = [totalSegments + Math.floor(drivenSegments / 2)];
+                        totalSegments += drivenSegments;
 
-                    const director_len = 0.44 * lambda;
-                    for(let i=1; i <= numDirectors; i++) {
-                        const director_pos = 0.25 * lambda * i;
-                        solver.add_wire([director_pos, 0, -director_len/2], [director_pos, 0, director_len/2], wireRadius, numSegments);
-                        antennaGroup.add(createLine([director_pos, -director_len/2, 0], [director_pos, director_len/2, 0], antennaMaterial));
+                        const director_len = length * 0.95;
+                        for(let i=1; i <= numDirectors; i++) {
+                            const director_pos = 0.25 * lambda * i;
+                            totalSegments += solver.add_wire([director_pos, -director_len/2, 0], [director_pos, director_len/2, 0], wireRadius, numSegments);
+                            antennaGroup.add(createLine([director_pos, -director_len/2, 0], [director_pos, director_len/2, 0], antennaMaterial));
+                        }
+                        break;
                     }
-                    break;
                 }
-            }
 
-            solver.solve(feed_indices);
-            const perf = solver.compute_performance();
-            visualizePattern(perf.gainPattern);
+                solver.solve(feed_indices);
+                const perf = solver.compute_performance();
+                visualizePattern(perf.gainPattern);
 
-            const Z = perf.inputImpedance;
-            const z_str = (isFinite(Z.re)) ? `${Z.re.toFixed(1)} ${Z.im < 0 ? '-' : '+'} j${Math.abs(Z.im).toFixed(1)} Ω` : "N/A";
-            const gain_dbi = (perf.maxGain > 0) ? (10 * Math.log10(perf.maxGain)).toFixed(2) : "0.00";
-            
-            const eirp = power_w * perf.maxGain;
-            const power_density = eirp / (4 * Math.PI * dist_m * dist_m);
-            const field_strength = (power_density > 0) ? Math.sqrt(power_density * solver.Z0).toPrecision(3) : "0.00";
+                let Z = perf.inputImpedance;
+                let maxGain = perf.maxGain;
 
-            // Update HUD
-            document.getElementById('sim-results').innerText = 
-                `INPUT Z:   ${z_str}\n` +
-                `GAIN:      ${gain_dbi} dBi\n` +
-                `FIELD:     ${field_strength} V/m @ ${dist_m}m`;
+                // Adjust for Monopole (Image Theory)
+                // Impedance is half of dipole, Directivity is double (+3dB)
+                if (antennaType === 'monopole') {
+                    Z = math.divide(Z, 2);
+                    maxGain *= 2; 
+                }
+
+                const z_str = (isFinite(Z.re)) ? `${Z.re.toFixed(1)} ${Z.im < 0 ? '-' : '+'} j${Math.abs(Z.im).toFixed(1)} Ω` : "N/A";
+                const gain_dbi = (maxGain > 0) ? (10 * Math.log10(maxGain)).toFixed(2) : "0.00";
+                
+                const eirp = power_w * maxGain;
+                const power_density = eirp / (4 * Math.PI * dist_m * dist_m);
+                const field_strength = (power_density > 0) ? Math.sqrt(power_density * solver.Z0).toPrecision(3) : "0.00";
+
+                document.getElementById('sim-results').innerText = 
+                    `INPUT Z:   ${z_str}\n` +
+                    `GAIN:      ${gain_dbi} dBi\n` +
+                    `FIELD:     ${field_strength} V/m @ ${dist_m}m`;
 
         } catch(e) {
             console.error(e);
