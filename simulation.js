@@ -332,7 +332,7 @@ function setMathReadout(mode) {
         "Z * I = -V\n" +
         "Z_mn = j*omega*mu0 * int int G(R) (dl_m dot dl_n)\n" +
         "G(R) = exp(-j*k*R) / (4*pi*R)\n" +
-        "Z_nn ~= j*(Z0*k/(2*pi)) * 2*ln(delta/a)\n" +
+        "Z_nn ~= -j * Z0 / (2*pi * tan(k*delta/2))\n" +
         "E_theta = sum I_n * exp(j*k*r_hat dot r_n) * (u_n dot theta_hat)";
 }
 
@@ -508,7 +508,7 @@ function runSimulation() {
 }
 
 /**
- * Visualizes the 2D gain pattern data as a 3D point cloud.
+ * Visualizes the 2D gain pattern data as a 3D point cloud with dB-mapped colors.
  */
 function visualizePattern(data) {
     if(patternMesh) scene.remove(patternMesh);
@@ -516,22 +516,52 @@ function visualizePattern(data) {
 
     const particleGeo = new THREE.BufferGeometry();
     const particlePos = [];
-    const particleColors = [];
+    const particleColors = []; // Array for RGB values
     
     const thetaSteps = data.length;
     const phiSteps = data[0].length;
-    const maxDb = 0;
-    const minDb = -30;
-    setColorScaleLabels(maxDb, minDb);
     
+    // 1. Find Max U for Normalization (0 dB reference)
+    let maxVal = 0;
     for(let t=0; t<thetaSteps; t++) {
         for(let p=0; p<phiSteps; p++) {
-            const gain = data[t][p];
-            const r = gain * 3;
-            const gainDb = 10 * Math.log10(Math.max(gain, 1e-6));
-            const tClamped = Math.min(Math.max((gainDb - minDb) / (maxDb - minDb), 0), 1);
+             if (data[t][p] > maxVal) maxVal = data[t][p];
+        }
+    }
+    
+    // Dynamic Range floor for visualization (e.g. -40dB)
+    const minDB = -40;
+
+    for(let t=0; t<thetaSteps; t++) {
+        for(let p=0; p<phiSteps; p++) {
+            const gain = data[t][p]; // Linear Power U
+            
+            // Normalized linear gain (0 to 1)
+            const normGain = (maxVal > 0) ? gain / maxVal : 0;
+            
+            // Convert to dB
+            // 10 * log10(Power Ratio)
+            let db = (normGain > 0.00001) ? 10 * Math.log10(normGain) : minDB;
+            if (db < minDB) db = minDB;
+            
+            // Map dB to Color (Hue)
+            // 0 dB (Max) -> Red (0 deg) or Cyan (180)? 
+            // Let's use standard Heatmap: Red(High) -> Blue(Low)
+            // 0 dB -> HSL(0, 100%, 50%) (Red)
+            // -40 dB -> HSL(240, 100%, 50%) (Blue)
+            
+            // Normalize dB to 0..1 range (0 = minDB, 1 = 0dB)
+            const range = 0 - minDB;
+            const t_val = (db - minDB) / range; // 0.0 to 1.0
+            
+            // Map t_val (0..1) to Hue (240..0)
+            const hue = (1.0 - t_val) * 240; 
+            
             const color = new THREE.Color();
-            color.setHSL(0.55 - (0.55 * tClamped), 0.9, 0.55);
+            color.setHSL(hue / 360, 1.0, 0.5);
+            particleColors.push(color.r, color.g, color.b);
+
+            const r = gain * 3; // Radius proportional to Linear Gain for shape
             
             const theta = (t / (thetaSteps - 1)) * Math.PI;
             const phi = (p / (phiSteps - 1)) * (2 * Math.PI);
@@ -541,15 +571,32 @@ function visualizePattern(data) {
             const z = r * Math.sin(theta) * Math.sin(phi);
             
             particlePos.push(x, y, z);
-            particleColors.push(color.r, color.g, color.b);
         }
     }
     
     particleGeo.setAttribute('position', new THREE.Float32BufferAttribute(particlePos, 3));
     particleGeo.setAttribute('color', new THREE.Float32BufferAttribute(particleColors, 3));
-    const particleMat = new THREE.PointsMaterial({ vertexColors: true, size: 0.05 });
+    
+    const particleMat = new THREE.PointsMaterial({
+        size: 0.05,
+        vertexColors: true // Enable vertex coloring
+    }); 
     patternMesh = new THREE.Points(particleGeo, particleMat);
     scene.add(patternMesh);
+
+    // Update UI Legend
+    const scale = document.getElementById('color-scale');
+    if(scale) {
+        scale.style.display = 'block';
+        document.getElementById('color-scale-max').innerText = "0 dB";
+        document.getElementById('color-scale-min').innerText = `${minDB} dB`;
+        
+        // Update gradient bar to match Red->Blue
+        // CSS expects: linear-gradient(to right, minColor, maxColor)
+        // Min (Left) = Blue, Max (Right) = Red
+        const bar = scale.querySelector('.color-scale-bar');
+        if(bar) bar.style.background = 'linear-gradient(90deg, blue 0%, cyan 25%, green 50%, yellow 75%, red 100%)';
+    }
 }
 
 
@@ -630,16 +677,37 @@ function visualizeAperturePattern(hpbw_deg) {
 
     const particleGeo = new THREE.BufferGeometry();
     const particlePos = [];
+    const particleColors = [];
     
     const thetaSteps = 60;
     const phiSteps = 90;
+    const minDB = -40;
     
     for(let t=0; t<thetaSteps; t++) {
         for(let p=0; p<phiSteps; p++) {
             const theta = (t / (thetaSteps - 1)) * Math.PI;
             const phi = (p / (phiSteps - 1)) * (2 * Math.PI);
             
+            // Gaussian Beam Profile (Normalized Linear Gain 0..1)
             const gain = Math.exp(-0.5 * Math.pow(theta / sigma, 2));
+            
+            // dB Calculation
+            let db = (gain > 0.00001) ? 10 * Math.log10(gain) : minDB;
+            if (db < minDB) db = minDB;
+
+            // Color Mapping
+            const t_val = (db - minDB) / (0 - minDB);
+            const hue = (1.0 - t_val) * 240; // 0=Red, 1=Blue (Inv: 1->0 => 0->240) -> Wait.
+            // t=1 (0dB, Max) -> hue should be 0 (Red). 
+            // t=0 (Min) -> hue should be 240 (Blue).
+            // Formula: (1 - t) * 240. 
+            // t=1 -> 0 * 240 = 0 (Red). Correct.
+            // t=0 -> 1 * 240 = 240 (Blue). Correct.
+
+            const color = new THREE.Color();
+            color.setHSL(hue / 360, 1.0, 0.5);
+            particleColors.push(color.r, color.g, color.b);
+            
             const r = gain * 5;
             
             const x = r * Math.cos(theta);
@@ -651,10 +719,22 @@ function visualizeAperturePattern(hpbw_deg) {
     }
     
     particleGeo.setAttribute('position', new THREE.Float32BufferAttribute(particlePos, 3));
-    const particleMat = new THREE.PointsMaterial({ color: 0x45a29e, size: 0.05 });
+    particleGeo.setAttribute('color', new THREE.Float32BufferAttribute(particleColors, 3));
+
+    const particleMat = new THREE.PointsMaterial({ size: 0.05, vertexColors: true });
     patternMesh = new THREE.Points(particleGeo, particleMat);
     
     scene.add(patternMesh);
+
+    // Update UI Legend
+    const scale = document.getElementById('color-scale');
+    if(scale) {
+        scale.style.display = 'block';
+        document.getElementById('color-scale-max').innerText = "0 dB";
+        document.getElementById('color-scale-min').innerText = `${minDB} dB`;
+        const bar = scale.querySelector('.color-scale-bar');
+        if(bar) bar.style.background = 'linear-gradient(90deg, blue 0%, cyan 25%, green 50%, yellow 75%, red 100%)';
+    }
 }
 
 // --- INITIALIZATION ---
