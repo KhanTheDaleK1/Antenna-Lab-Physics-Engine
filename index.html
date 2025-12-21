@@ -77,6 +77,19 @@
 
             <button class="action-btn" onclick="runSimulation()">RUN SIMULATION</button>
         </div>
+        <div class="hud-panel" style="margin-top: 20px;">
+            <h4>2D RADIATION CUTS</h4>
+            <div style="display: flex; gap: 10px; justify-content: center;">
+                <div style="text-align: center;">
+                    <div style="font-size: 0.8em; color: #66fcf1; margin-bottom: 5px;">E-PLANE (XZ)</div>
+                    <canvas id="canvas-e-plane" width="250" height="250" style="background: rgba(0,0,0,0.3); border-radius: 50%;"></canvas>
+                </div>
+                <div style="text-align: center;">
+                    <div style="font-size: 0.8em; color: #66fcf1; margin-bottom: 5px;">H-PLANE (XY)</div>
+                    <canvas id="canvas-h-plane" width="250" height="250" style="background: rgba(0,0,0,0.3); border-radius: 50%;"></canvas>
+                </div>
+            </div>
+        </div>
     </div>
 
     <!-- TAB 2: APERTURE MODELER -->

@@ -82,6 +82,8 @@ groundPlane.visible = false;
 scene.add(groundPlane);
 
 let patternMesh = null;
+let ePlanePlotter = null;
+let hPlanePlotter = null;
 
 function animate() {
     requestAnimationFrame(animate);
@@ -108,6 +110,90 @@ function createLine(p1, p2, material) {
     const points = [new THREE.Vector3(...p1), new THREE.Vector3(...p2)];
     const geo = new THREE.BufferGeometry().setFromPoints(points);
     return new THREE.Line(geo, material);
+}
+
+class PolarPlotter {
+    constructor(canvasId) {
+        this.canvas = document.getElementById(canvasId);
+        if (!this.canvas) {
+            this.ctx = null;
+            return;
+        }
+        this.ctx = this.canvas.getContext('2d');
+        this.width = this.canvas.width;
+        this.height = this.canvas.height;
+        this.center = this.width / 2;
+        this.radius = (this.width / 2) - 20;
+    }
+
+    drawGrid() {
+        if (!this.ctx) return;
+        const ctx = this.ctx;
+        ctx.clearRect(0, 0, this.width, this.height);
+        
+        // Draw rings (-10dB, -20dB, -30dB)
+        ctx.strokeStyle = '#333';
+        ctx.lineWidth = 1;
+        
+        [0, 10, 20, 30].forEach(db => {
+            ctx.beginPath();
+            const r = this.mapDbToRadius(-db);
+            ctx.arc(this.center, this.center, r, 0, 2 * Math.PI);
+            ctx.stroke();
+            
+            // Labels
+            ctx.fillStyle = '#666';
+            ctx.font = '10px monospace';
+            if (db > 0) ctx.fillText(`-${db}dB`, this.center + 5, this.center - r + 10);
+        });
+
+        // Draw spokes
+        for (let i = 0; i < 12; i++) {
+            const angle = (i * 30) * Math.PI / 180;
+            ctx.beginPath();
+            ctx.moveTo(this.center, this.center);
+            ctx.lineTo(this.center + Math.cos(angle) * this.radius, this.center + Math.sin(angle) * this.radius);
+            ctx.stroke();
+        }
+    }
+
+    drawPattern(dataPoints) {
+        if (!this.ctx) return;
+        this.drawGrid();
+        const ctx = this.ctx;
+        
+        let maxU = 0;
+        dataPoints.forEach(p => { maxU = Math.max(maxU, p.gain); });
+        if (maxU === 0) return;
+
+        ctx.beginPath();
+        ctx.strokeStyle = '#66fcf1';
+        ctx.lineWidth = 2;
+
+        dataPoints.forEach((p, i) => {
+            const normGain = p.gain / maxU;
+            const db = 10 * Math.log10(normGain + 1e-9);
+            const r = this.mapDbToRadius(db);
+            
+            const x = this.center + r * Math.cos(p.angle - Math.PI / 2);
+            const y = this.center + r * Math.sin(p.angle - Math.PI / 2);
+
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        });
+        
+        ctx.closePath();
+        ctx.stroke();
+        
+        ctx.fillStyle = 'rgba(102, 252, 241, 0.2)';
+        ctx.fill();
+    }
+
+    mapDbToRadius(db) {
+        const minDb = -40;
+        const val = Math.max(db, minDb);
+        return (1 - (val / minDb)) * this.radius;
+    }
 }
 
 
@@ -476,6 +562,7 @@ function runSimulation() {
                 solver.solve(feed_indices);
                 const perf = solver.compute_performance();
                 visualizePattern(perf.gainPattern);
+                updatePolarCuts(perf.gainPattern);
 
                 let Z = perf.inputImpedance;
                 let maxGain = perf.maxGain;
@@ -599,6 +686,40 @@ function visualizePattern(data) {
         const bar = scale.querySelector('.color-scale-bar');
         if(bar) bar.style.background = 'linear-gradient(90deg, blue 0%, cyan 25%, green 50%, yellow 75%, red 100%)';
     }
+}
+
+function updatePolarCuts(gainPattern) {
+    if (!gainPattern || gainPattern.length === 0) return;
+
+    if (!ePlanePlotter) ePlanePlotter = new PolarPlotter('canvas-e-plane');
+    if (!hPlanePlotter) hPlanePlotter = new PolarPlotter('canvas-h-plane');
+
+    const thetaSteps = gainPattern.length;
+    const phiSteps = gainPattern[0].length;
+    const centerThetaIdx = Math.floor(thetaSteps / 2);
+    const phiIdx0 = 0;
+    const phiIdx180 = Math.floor(phiSteps / 2);
+
+    const ePlaneData = [];
+    for (let p = 0; p < phiSteps; p++) {
+        const angle = (p / (phiSteps - 1)) * 2 * Math.PI;
+        const gain = gainPattern[centerThetaIdx][p];
+        ePlaneData.push({ angle: angle, gain: gain });
+    }
+    ePlanePlotter.drawPattern(ePlaneData);
+
+    const hPlaneData = [];
+    for (let t = 0; t < thetaSteps; t++) {
+        const angle = (t / (thetaSteps - 1)) * Math.PI;
+        const gain = gainPattern[t][phiIdx0];
+        hPlaneData.push({ angle: angle, gain: gain });
+    }
+    for (let t = thetaSteps - 1; t >= 0; t--) {
+        const angle = Math.PI + ((thetaSteps - 1 - t) / (thetaSteps - 1)) * Math.PI;
+        const gain = gainPattern[t][phiIdx180];
+        hPlaneData.push({ angle: angle, gain: gain });
+    }
+    hPlanePlotter.drawPattern(hPlaneData);
 }
 
 
