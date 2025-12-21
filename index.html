@@ -150,11 +150,11 @@
         solve() {
             const N = this.segments.length;
             let Z = math.zeros(N, N);
-            let V = math.zeros(N);
+            let V = math.zeros(N, 1);
 
             // Delta gap source at center segment
             const mid_idx = Math.floor(N / 2);
-            V.set([mid_idx], math.complex(1.0, 0)); // 1V excitation
+            V.set([mid_idx, 0], math.complex(1.0, 0)); // 1V excitation
 
             // Fill Impedance Matrix (Thin Wire Approximation - Pocklington)
             for (let m = 0; m < N; m++) {
@@ -180,10 +180,12 @@
 
             // Solve for Currents I = inv(Z) * V
             try {
-                this.currents = math.lusolve(Z, V).map(val => val[0]);
+                // lusolve returns a column matrix. Flatten it to a 1D array.
+                this.currents = math.flatten(math.lusolve(Z, V)).toArray();
             } catch (e) {
                 console.error("Matrix solve failed:", e);
-                this.currents = math.zeros(N).toArray();
+                // Create a 1D array of zeros as a fallback.
+                this.currents = math.zeros(N, 1).toArray().flat();
             }
             
             return this.currents;
