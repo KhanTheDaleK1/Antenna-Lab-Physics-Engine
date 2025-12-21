@@ -987,6 +987,348 @@ class PolarPlotter {
     }
 }
 
+// --- SWEEP VISUALS ---
+class SweepPlotter {
+    constructor(canvasId) {
+        this.canvas = document.getElementById(canvasId);
+        if (!this.canvas) return;
+        this.ctx = this.canvas.getContext('2d');
+        this.width = this.canvas.width;
+        this.height = this.canvas.height;
+        this.padding = 25;
+    }
+
+    draw(results) {
+        if (!this.ctx || results.length < 2) return;
+        const ctx = this.ctx;
+        const w = this.width;
+        const h = this.height;
+        const p = this.padding;
+
+        ctx.clearRect(0, 0, w, h);
+
+        // Find range
+        let minS11 = 0;
+        results.forEach(r => { if (r.s11 < minS11) minS11 = r.s11; });
+        minS11 = Math.min(minS11, -30); 
+
+        // Grid
+        ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+        ctx.beginPath();
+        for(let i=0; i<=4; i++) {
+            const y = p + (i/4) * (h - 2*p);
+            ctx.moveTo(p, y); ctx.lineTo(w-p, y);
+        }
+        ctx.stroke();
+
+        // Axes
+        ctx.strokeStyle = '#45a29e';
+        ctx.beginPath();
+        ctx.moveTo(p, p); ctx.lineTo(p, h-p); ctx.lineTo(w-p, h-p);
+        ctx.stroke();
+
+        // Labels
+        ctx.fillStyle = '#66fcf1';
+        ctx.font = '9px monospace';
+        ctx.fillText('0dB', 2, p+3);
+        ctx.fillText(`${minS11.toFixed(0)}dB`, 2, h-p);
+
+        // S11 Line
+        ctx.strokeStyle = '#66fcf1';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        results.forEach((r, i) => {
+            const x = p + (i / (results.length - 1)) * (w - 2 * p);
+            const y = p + (r.s11 / minS11) * (h - 2 * p);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+
+        // -10dB Ref (SWR 2.0)
+        ctx.strokeStyle = 'rgba(255, 0, 0, 0.4)';
+        const y10 = p + (-10 / minS11) * (h - 2 * p);
+        ctx.setLineDash([2, 2]);
+        ctx.beginPath(); ctx.moveTo(p, y10); ctx.lineTo(w-p, y10); ctx.stroke();
+        ctx.setLineDash([]);
+    }
+}
+
+function startFrequencySweep() {
+    document.getElementById('loader').style.display = 'block';
+    
+    setTimeout(() => {
+        const centerFreq = parseFloat(document.getElementById('sim-freq').value);
+        const span = parseFloat(document.getElementById('sweep-span').value);
+        const steps = parseInt(document.getElementById('sweep-steps').value);
+        const antennaType = document.getElementById('sim-antenna-type').value;
+        const length = parseFloat(document.getElementById('sim-len').value);
+        const angle = parseFloat(document.getElementById('sim-angle').value);
+        const numDirectors = parseInt(document.getElementById('yagi-directors').value);
+        const wireRadius = 0.001;
+        const numSegments = 21;
+
+        const results = [];
+        const startF = centerFreq - span / 2;
+        const stepSize = span / (steps - 1);
+
+        for (let i = 0; i < steps; i++) {
+            const f = startF + i * stepSize;
+            const solver = new MoMSolver(f);
+            const lambda = solver.lambda_;
+            let feed_indices = null;
+
+            // Reconstruct geometry for each step
+            if (antennaType === 'dipole') {
+                const half_l = length / 2;
+                solver.add_wire([0, -half_l, 0], [0, half_l, 0], wireRadius, numSegments);
+                feed_indices = [Math.floor(numSegments / 2)];
+            } else if (antennaType === 'monopole') {
+                solver.add_wire([0, 0, 0], [0, length, 0], wireRadius, numSegments);
+                feed_indices = [0];
+            } else if (antennaType === 'inverted-v') {
+                const half_l = length / 2;
+                const angle_rad = angle * Math.PI / 180;
+                const p1_end = [ half_l * Math.sin(angle_rad), -half_l * Math.cos(angle_rad), 0 ];
+                const p2_end = [ -half_l * Math.sin(angle_rad), -half_l * Math.cos(angle_rad), 0 ];
+                const leg1_segs = solver.add_wire(p1_end, [0,0,0], wireRadius, Math.floor(numSegments / 2));
+                solver.add_wire([0,0,0], p2_end, wireRadius, Math.floor(numSegments / 2));
+                feed_indices = [leg1_segs - 1];
+            } else if (antennaType === 'yagi-uda') {
+                const reflector_len = 0.479 * lambda;
+                const reflector_pos = -0.25 * lambda;
+                solver.add_wire([reflector_pos, -reflector_len/2, 0], [reflector_pos, reflector_len/2, 0], wireRadius, numSegments);
+                const driven_len = length; 
+                solver.add_wire([0, -driven_len/2, 0], [0, driven_len/2, 0], wireRadius, numSegments);
+                feed_indices = [ numSegments + Math.floor(numSegments / 2) ];
+                const director_len = 0.44 * lambda;
+                for(let j=1; j <= numDirectors; j++){
+                    solver.add_wire([0.25 * lambda * j, -director_len/2, 0], [0.25 * lambda * j, director_len/2, 0], wireRadius, numSegments);
+                }
+            }
+
+            solver.solve(feed_indices);
+            const Z_in = solver.inputImpedance;
+            const Z0 = math.complex(50, 0); 
+            const gamma = math.divide(math.subtract(Z_in, Z0), math.add(Z_in, Z0));
+            const s11 = 20 * Math.log10(Math.max(math.abs(gamma), 1e-9));
+            results.push({ freq: f, s11: s11 });
+        }
+
+        const plotter = new SweepPlotter('canvas-sweep');
+        plotter.draw(results);
+        document.getElementById('loader').style.display = 'none';
+    }, 50);
+}
+
+// --- SURFACE SOLVER (RWG) ---
+
+/**
+ * MeshTopology: Analyzes triangular meshes to identify unique edges 
+ * and maps them to triangle pairs for RWG basis functions.
+ */
+class MeshTopology {
+    constructor(nodes, triangles) {
+        this.nodes = nodes; // [[x,y,z], ...]
+        this.triangles = triangles; // [[n1,n2,n3], ...]
+        this.edges = []; // [{n1, n2, triPlus, triMinus, len, vPlus, vMinus}]
+    }
+
+    analyze() {
+        const edgeMap = new Map();
+
+        this.triangles.forEach((tri, triIdx) => {
+            const triEdges = [
+                [tri[0], tri[1], tri[2]], // Edge 0-1, opposite vertex 2
+                [tri[1], tri[2], tri[0]], // Edge 1-2, opposite vertex 0
+                [tri[2], tri[0], tri[1]]  // Edge 2-0, opposite vertex 1
+            ];
+
+            triEdges.forEach(([n1, n2, vOpp]) => {
+                const key = [n1, n2].sort().join('-');
+                if (!edgeMap.has(key)) {
+                    edgeMap.set(key, { n1, n2, triPlus: triIdx, vPlus: vOpp, triMinus: -1, vMinus: -1 });
+                } else {
+                    const edge = edgeMap.get(key);
+                    edge.triMinus = triIdx;
+                    edge.vMinus = vOpp;
+                }
+            });
+        });
+
+        // Filter for interior edges (RWG requires shared edges)
+        this.edges = Array.from(edgeMap.values()).filter(e => e.triMinus !== -1);
+        
+        // Calculate lengths
+        this.edges.forEach(e => {
+            const p1 = this.nodes[e.n1];
+            const p2 = this.nodes[e.n2];
+            e.len = Math.sqrt(
+                Math.pow(p1[0] - p2[0], 2) +
+                Math.pow(p1[1] - p2[1], 2) +
+                Math.pow(p1[2] - p2[2], 2)
+            );
+        });
+        
+        return this.edges;
+    }
+}
+
+/**
+ * RWGPhysics: Mathematical helper for RWG basis functions.
+ */
+class RWGPhysics {
+    static getTriangleProps(nodes, tri) {
+        const p1 = nodes[tri[0]];
+        const p2 = nodes[tri[1]];
+        const p3 = nodes[tri[2]];
+        
+        const v1 = [p2[0]-p1[0], p2[1]-p1[1], p2[2]-p1[2]];
+        const v2 = [p3[0]-p1[0], p3[1]-p1[1], p3[2]-p1[2]];
+        
+        const cp = [
+            v1[1]*v2[2] - v1[2]*v2[1],
+            v1[2]*v2[0] - v1[0]*v2[2],
+            v1[0]*v2[1] - v1[1]*v2[0]
+        ];
+        
+        const area = 0.5 * Math.sqrt(cp[0]*cp[0] + cp[1]*cp[1] + cp[2]*cp[2]);
+        const centroid = [
+            (p1[0]+p2[0]+p3[0])/3,
+            (p1[1]+p2[1]+p3[1])/3,
+            (p1[2]+p2[2]+p3[2])/3
+        ];
+        
+        return { area, centroid };
+    }
+
+    static basisFunc(r, vOpp, area, len, sign) {
+        // f_n = (len / 2*area) * (r - vOpp) or (vOpp - r)
+        const factor = len / (2 * area);
+        if (sign > 0) {
+            return [factor * (r[0] - vOpp[0]), factor * (r[1] - vOpp[1]), factor * (r[2] - vOpp[2])];
+        } else {
+            return [factor * (vOpp[0] - r[0]), factor * (vOpp[1] - r[1]), factor * (vOpp[2] - r[2])];
+        }
+    }
+}
+
+class RWGSolver {
+    constructor(freqMhz) {
+        this.f = freqMhz * 1e6;
+        this.omega = 2 * Math.PI * this.f;
+        this.c = 2.9979e8;
+        this.lambda = this.c / this.f;
+        this.k = 2 * Math.PI / this.lambda;
+        this.mu = 4 * Math.PI * 1e-7;
+        this.eps = 8.854e-12;
+        this.eta = 376.73;
+
+        this.nodes = [];
+        this.triangles = [];
+        this.edges = [];
+        this.triProps = [];
+        this.currents = [];
+    }
+
+    add_mesh(nodes, triangles) {
+        this.nodes = nodes;
+        this.triangles = triangles;
+        const topo = new MeshTopology(nodes, triangles);
+        this.edges = topo.analyze();
+        
+        // Pre-calculate triangle properties
+        this.triProps = this.triangles.map(tri => RWGPhysics.getTriangleProps(this.nodes, tri));
+    }
+
+    solve(feedEdgeIdx) {
+        const N = this.edges.length;
+        if (N === 0) return;
+
+        let Z = math.zeros(N, N);
+        let V = math.zeros(N, 1);
+
+        // Excitation (Delta-gap at edge)
+        if (feedEdgeIdx !== undefined && feedEdgeIdx < N) {
+            V.set([feedEdgeIdx, 0], math.complex(-1.0, 0));
+        }
+
+        // Fill Z Matrix using Centroid Approximation
+        for (let m = 0; m < N; m++) {
+            const edgeM = this.edges[m];
+            const triM = [edgeM.triPlus, edgeM.triMinus];
+            const signsM = [1, -1];
+            const vOppM = [this.nodes[edgeM.vPlus], this.nodes[edgeM.vMinus]];
+
+            for (let n = 0; n < N; n++) {
+                const edgeN = this.edges[n];
+                const triN = [edgeN.triPlus, edgeN.triMinus];
+                const signsN = [1, -1];
+                const vOppN = [this.nodes[edgeN.vPlus], this.nodes[edgeN.vMinus]];
+
+                let Z_mn = math.complex(0, 0);
+
+                // Sum over 4 triangle combinations (T_m+/-, T_n+/-)
+                for (let i = 0; i < 2; i++) {
+                    for (let j = 0; j < 2; j++) {
+                        const pM = this.triProps[triM[i]];
+                        const pN = this.triProps[triN[j]];
+                        
+                        const rM = pM.centroid;
+                        const rN = pN.centroid;
+                        const dist = Math.sqrt(
+                            Math.pow(rM[0]-rN[0], 2) + 
+                            Math.pow(rM[1]-rN[1], 2) + 
+                            Math.pow(rM[2]-rN[2], 2)
+                        );
+
+                        if (dist === 0 && m === n && i === j) {
+                            // Self-term singularity approximation (Simplified)
+                            const selfZ = math.multiply(
+                                math.complex(0, -this.omega * this.mu * edgeM.len / (4 * Math.PI)),
+                                Math.log(pM.area)
+                            );
+                            Z_mn = math.add(Z_mn, selfZ);
+                            continue;
+                        }
+
+                        const phase = math.exp(math.multiply(math.complex(0, -this.k), dist));
+                        const G = math.divide(phase, 4 * Math.PI * Math.max(dist, 1e-6));
+
+                        // Vector Potential Part
+                        const fM = RWGPhysics.basisFunc(rM, vOppM[i], pM.area, edgeM.len, signsM[i]);
+                        const fN = RWGPhysics.basisFunc(rN, vOppN[j], pN.area, edgeN.len, signsN[j]);
+                        const fM_dot_fN = fM[0]*fN[0] + fM[1]*fN[1] + fM[2]*fN[2];
+                        
+                        const Z_vec = math.multiply(
+                            math.complex(0, this.omega * this.mu * pM.area * pN.area),
+                            math.multiply(G, fM_dot_fN)
+                        );
+
+                        // Scalar Potential Part
+                        const divM = signsM[i] * edgeM.len / pM.area;
+                        const divN = signsN[j] * edgeN.len / pN.area;
+                        
+                        const Z_sca = math.multiply(
+                            math.complex(0, -1 / (this.omega * this.eps) * pM.area * pN.area),
+                            math.multiply(G, divM * divN)
+                        );
+
+                        Z_mn = math.add(Z_mn, math.add(Z_vec, Z_sca));
+                    }
+                }
+                Z.set([m, n], Z_mn);
+            }
+        }
+
+        try {
+            this.currents = math.flatten(math.lusolve(Z, V)).toArray();
+        } catch (e) {
+            console.error("RWG solve failed", e);
+        }
+    }
+}
+
 // --- INITIALIZATION ---
 switchTab('wire');
 updateUIForAntennaType();
