@@ -184,17 +184,18 @@ class MoMSolver {
                     const a = this.segments[m].radius;
                     // Thin-wire kernel singularity approximation
                     const shapeFactor = 2 * Math.log(delta / a);
-                    const Z_mn = math.multiply(math.complex(0, (this.Z0 * this.k) / (2 * Math.PI)), shapeFactor);
+                    // FIX: Thin-wire kernel reactance must be capacitive (negative imaginary)
+                    const Z_mn = math.multiply(math.complex(0, -1 * (this.Z0 * this.k) / (2 * Math.PI)), shapeFactor);
                     Z.set([m,n], Z_mn);
                 } else {
                     // Vector Potential Term (k^2 term)
                     const phase = math.exp(math.multiply(math.complex(0, -this.k), dist));
-                    const greens_no_phase = dist > 0 ? (1 / (4 * Math.PI * dist)) : 0;
                     const greens = dist > 0 ? math.divide(phase, (4 * Math.PI * dist)) : 0;
                     
-                    // Z_vector = j*w*mu * length_m * length_n * G * orientation_dot
-                    let Z_vector = math.multiply(math.complex(0, this.omega * this.mu0 * this.segments[m].length), greens);
-                    Z_vector = math.multiply(Z_vector, this.segments[n].length); // Fix: Multiply by source length
+                    // FIX: Vector potential must use -j to match scalar potential and outgoing wave convention
+                    // Z_vector = -j*w*mu * length_m * length_n * G * orientation_dot
+                    let Z_vector = math.multiply(math.complex(0, -this.omega * this.mu0 * this.segments[m].length), greens);
+                    Z_vector = math.multiply(Z_vector, this.segments[n].length); 
                     
                     const orientation_dot = math.dot(this.segments[m].orientation.toArray(), this.segments[n].orientation.toArray());
                     Z_vector = math.multiply(Z_vector, orientation_dot);
