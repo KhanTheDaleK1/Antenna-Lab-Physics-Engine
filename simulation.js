@@ -377,6 +377,7 @@ antennaTypeSelector.addEventListener('change', updateUIForAntennaType);
  */
 function runSimulation() {
     document.getElementById('loader').style.display = 'block';
+    setMathReadout('wire');
     
     setTimeout(() => {
         const antennaType = document.getElementById('sim-antenna-type').value;
@@ -584,6 +585,7 @@ function calcDipole() {
  */
 function runApertureModel() {
     document.getElementById('loader').style.display = 'block';
+    setMathReadout('aperture');
 
     setTimeout(() => {
         try {
@@ -658,6 +660,8 @@ function visualizeAperturePattern(hpbw_deg) {
 // --- INITIALIZATION ---
 switchTab('wire');
 updateUIForAntennaType();
+setMathReadout('wire');
+setColorScaleVisibility(true);
 
 function setMobileClass() {
     const ua = navigator.userAgent || '';
