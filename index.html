@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>ANTENNA LAB // PHYSICS ENGINE</title>
+    <style>
+        body { margin: 0; background: #0d0d0d; color: #00ff00; font-family: 'Courier New', monospace; overflow: hidden; }
+        #sidebar { width: 300px; height: 100vh; background: #050505; border-right: 1px solid #00ff00; float: left; padding: 20px; box-sizing: border-box; overflow-y: auto; }
+        #canvas-container { width: calc(100% - 300px); height: 100vh; float: right; position: relative; }
+        
+        h2 { border-bottom: 1px dashed #00ff00; padding-bottom: 5px; }
+        .input-group { margin-bottom: 15px; border: 1px solid #004400; padding: 10px; }
+        label { display: block; font-size: 0.8em; opacity: 0.8; }
+        input, select, button { width: 100%; background: #001100; border: 1px solid #00ff00; color: #00ff00; padding: 5px; margin-top: 5px; font-family: inherit; }
+        button:hover { background: #00ff00; color: #000; cursor: pointer; }
+        
+        .result-box { margin-top: 10px; font-weight: bold; color: #ccffcc; white-space: pre; }
+        
+        /* Loading Overlay */
+        #loader { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.8); padding: 20px; border: 1px solid #00ff00; display: none; }
+    </style>
+    <!-- CDN Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/7.5.1/math.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+
+<div id="sidebar">
+    <h1>ANTENNA LAB</h1>
+    <div>SYSTEM: IN-BROWSER</div>
+    <br>
+
+    <h2>PHYSICS SIMULATION</h2>
+    <div class="input-group">
+        <label>FREQUENCY (MHz)</label>
+        <input type="number" id="sim-freq" value="145.0">
+        <label>DIPOLE LENGTH (M)</label>
+        <input type="number" id="sim-len" value="1.0">
+        <button onclick="runSimulation()">RUN SOLVER (MoM)</button>
+    </div>
+
+    <h2>TOOLBOX</h2>
+    
+    <!-- Coax Calculator -->
+    <div class="input-group">
+        <label>COAX LOSS CALC</label>
+        <select id="coax-type">
+            <option value="RG-58">RG-58 (Standard)</option>
+            <option value="RG-8X">RG-8X (Mini-8)</option>
+            <option value="LMR-400">LMR-400 (Low Loss)</option>
+        </select>
+        <input type="number" id="coax-freq" placeholder="Freq (MHz)" value="145">
+        <input type="number" id="coax-len" placeholder="Length (ft)" value="50">
+        <button onclick="calcCoax()">CALCULATE LOSS</button>
+        <div id="coax-result" class="result-box"></div>
+    </div>
+
+    <!-- Dipole Calculator -->
+    <div class="input-group">
+        <label>DIPOLE TUNER</label>
+        <input type="number" id="dipole-freq" placeholder="Freq (MHz)" value="145">
+        <button onclick="calcDipole()">CALCULATE LENGTHS</button>
+        <div id="dipole-result" class="result-box"></div>
+    </div>
+
+</div>
+
+<div id="canvas-container">
+    <div id="loader">SOLVING MAXWELL'S EQUATIONS...</div>
+</div>
+
+<script>
+    // --- MATH.JS & THREE.JS SETUP ---
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x000000);
+    
+    const camera = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 0.1, 1000);
+    camera.position.z = 5;
+    camera.position.y = 2;
+    
+    const renderer = new THREE.WebGLRenderer();
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    container.appendChild(renderer.domElement);
+    
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    // Grid
+    const gridHelper = new THREE.GridHelper(10, 20, 0x004400, 0x002200);
+    scene.add(gridHelper);
+
+    // Antenna Geometry (Visual)
+    const material = new THREE.LineBasicMaterial({ color: 0xffffff });
+    const points = [new THREE.Vector3(0, -0.5, 0), new THREE.Vector3(0, 0.5, 0)];
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    const antennaLine = new THREE.Line(geometry, material);
+    scene.add(antennaLine);
+
+    // Radiation Pattern Mesh
+    let patternMesh = null;
+
+    function animate() {
+        requestAnimationFrame(animate);
+        controls.update();
+        renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+        camera.aspect = container.clientWidth / container.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(container.clientWidth, container.clientHeight);
+    });
+
+
+    // --- PHYSICS ENGINE (MoM) IN JAVASCRIPT ---
+
+    class MoMSolver {
+        constructor(frequencyMhz) {
+            this.c = 2.99792458e8;
+            this.f = frequencyMhz * 1e6;
+            this.lambda_ = this.c / this.f;
+            this.k = 2 * Math.PI / this.lambda_;
+            this.mu0 = 4 * Math.PI * 1e-7;
+            this.omega = 2 * Math.PI * this.f;
+            this.segments = [];
+        }
+
+        add_wire(start, end, radius, num_segments = 20) {
+            start = math.matrix(start);
+            end = math.matrix(end);
+            const vec = math.subtract(end, start);
+            const length = math.norm(vec);
+            const dl = length / num_segments;
+            const unit_vec = math.divide(vec, length);
+
+            for (let i = 0; i < num_segments; i++) {
+                const p1 = math.add(start, math.multiply(unit_vec, i * dl));
+                const p2 = math.add(start, math.multiply(unit_vec, (i + 1) * dl));
+                const center = math.divide(math.add(p1, p2), 2);
+                this.segments.push({
+                    p1: p1, p2: p2, center: center,
+                    length: dl, radius: radius, orientation: unit_vec
+                });
+            }
+        }
+
+        solve() {
+            const N = this.segments.length;
+            let Z = math.zeros(N, N, 'complex');
+            let V = math.zeros(N, 'complex');
+
+            // Delta gap source at center segment
+            const mid_idx = Math.floor(N / 2);
+            V.set([mid_idx], math.complex(1.0, 0)); // 1V excitation
+
+            // Fill Impedance Matrix (Thin Wire Approximation - Pocklington)
+            for (let m = 0; m < N; m++) {
+                for (let n = 0; n < N; n++) {
+                    const rm = this.segments[m].center;
+                    const rn = this.segments[n].center;
+                    const dist = math.norm(math.subtract(rm, rn));
+
+                    if (m === n) {
+                        const a = this.segments[m].radius;
+                        const dl = this.segments[m].length;
+                        // Approximate self-impedance component
+                        Z.set([m, n], math.multiply(math.complex(0, 60), (math.log(dl / a) - 1)));
+                    } else {
+                        // Mutual impedance (Green's function interaction)
+                        const phase = math.exp(math.multiply(math.complex(0, -1), this.k * dist));
+                        const term1 = math.divide(math.multiply(math.complex(0, 377), phase), (4 * Math.PI * dist));
+                        const Z_mn = math.multiply(term1, this.segments[m].length * this.segments[n].length);
+                        Z.set([m, n], Z_mn);
+                    }
+                }
+            }
+
+            // Solve for Currents I = inv(Z) * V
+            try {
+                this.currents = math.lusolve(Z, V).map(val => val[0]);
+            } catch (e) {
+                console.error("Matrix solve failed:", e);
+                this.currents = math.zeros(N).toArray();
+            }
+            
+            return this.currents;
+        }
+        
+        _linspace(start, stop, num) {
+            const step = (stop - start) / (num - 1);
+            return Array.from({length: num}, (_, i) => start + step * i);
+        }
+
+        compute_far_field(theta_steps = 30, phi_steps = 30) {
+            const thetas = this._linspace(0, Math.PI, theta_steps);
+            const phis = this._linspace(0, 2 * Math.PI, phi_steps);
+
+            let gain_pattern = [];
+            let max_u = 0;
+
+            for (const theta of thetas) {
+                let row = [];
+                for (const phi of phis) {
+                    const r_hat = math.matrix([
+                        Math.sin(theta) * Math.cos(phi),
+                        Math.sin(theta) * Math.sin(phi),
+                        Math.cos(theta)
+                    ]);
+
+                    let E_total = math.complex(0, 0);
+                    for (let i = 0; i < this.segments.length; i++) {
+                        const seg = this.segments[i];
+                        const r_prime = seg.center;
+                        
+                        const phase_term = math.exp(math.multiply(math.complex(0, 1), this.k * math.dot(r_hat, r_prime)));
+                        const current_i = this.currents[i]; // lusolve result is a plain array
+                        
+                        const term = math.multiply(current_i, phase_term);
+                        const E_i = math.multiply(term, Math.sin(theta)); // Approx for vertical dipole
+
+                        E_total = math.add(E_total, E_i);
+                    }
+                    
+                    const U = math.pow(math.abs(E_total), 2);
+                    if (U > max_u) max_u = U;
+                    row.push(U);
+                }
+                gain_pattern.push(row);
+            }
+
+            if (max_u > 0) {
+                gain_pattern = gain_pattern.map(row => row.map(val => val / max_u));
+            }
+
+            return gain_pattern;
+        }
+    }
+
+
+    // --- UI & SIMULATION LOGIC ---
+
+    function runSimulation() {
+        document.getElementById('loader').style.display = 'block';
+        
+        // Use a timeout to allow the UI to update before the heavy computation starts
+        setTimeout(() => {
+            const freq = parseFloat(document.getElementById('sim-freq').value);
+            const length = parseFloat(document.getElementById('sim-len').value);
+
+            // Visual update of antenna length
+            antennaLine.scale.y = length;
+
+            try {
+                // Initialize and run the solver directly in the browser
+                const solver = new MoMSolver(freq);
+                const half_l = length / 2;
+                solver.add_wire([0, 0, -half_l], [0, 0, half_l], 0.001, 25);
+                solver.solve();
+                const pattern = solver.compute_far_field();
+                
+                visualizePattern(pattern);
+
+            } catch(e) {
+                console.error(e);
+                alert("Simulation Failed: " + e.toString());
+            } finally {
+                document.getElementById('loader').style.display = 'none';
+            }
+        }, 50); // 50ms delay
+    }
+
+    function visualizePattern(data) {
+        if(patternMesh) scene.remove(patternMesh);
+
+        const particleGeo = new THREE.BufferGeometry();
+        const particlePos = [];
+        
+        const thetaSteps = data.length;
+        const phiSteps = data[0].length;
+        
+        for(let t=0; t<thetaSteps; t++) {
+            for(let p=0; p<phiSteps; p++) {
+                const gain = data[t][p];
+                const r = gain * 3; // Scale factor
+                
+                const theta = (t / (thetaSteps - 1)) * Math.PI;
+                const phi = (p / (phiSteps - 1)) * Math.PI * 2;
+                
+                const x = r * Math.sin(theta) * Math.cos(phi);
+                const y = r * Math.cos(theta); // Z-axis orientation in math, Y in Three.js
+                const z = r * Math.sin(theta) * Math.sin(phi);
+                
+                particlePos.push(x, y, z);
+            }
+        }
+        
+        particleGeo.setAttribute('position', new THREE.Float32BufferAttribute(particlePos, 3));
+        const particleMat = new THREE.PointsMaterial({ color: 0x00ff00, size: 0.05 });
+        patternMesh = new THREE.Points(particleGeo, particleMat);
+        
+        scene.add(patternMesh);
+    }
+
+    // --- TOOLBOX FUNCTIONS ---
+
+    function calcCoax() {
+        const cableType = document.getElementById('coax-type').value;
+        const freq = parseFloat(document.getElementById('coax-freq').value);
+        const lengthFt = parseFloat(document.getElementById('coax-len').value);
+        
+        const loss_table = {
+            'RG-58': 4.5,
+            'RG-8X': 3.5,
+            'RG-8U': 1.9,
+            'LMR-400': 1.1
+        };
+        
+        const baseLoss = loss_table[cableType] || 3.0;
+        const actual_loss_per_100 = baseLoss * Math.sqrt(freq / 100.0);
+        const totalLoss = (actual_loss_per_100 * lengthFt) / 100.0;
+        const efficiency = 100 * (Math.pow(10, -totalLoss / 10));
+        
+        document.getElementById('coax-result').innerText = `LOSS: ${totalLoss.toFixed(2)} dB\nEFF: ${efficiency.toFixed(1)}%`;
+    }
+
+    function calcDipole() {
+        const f = parseFloat(document.getElementById('dipole-freq').value);
+        // L = 468 / f (feet) -> Meters conversion
+        const lenFt = 468 / f;
+        const lenM = lenFt * 0.3048;
+        const legFt = lenFt / 2;
+        const legM = lenM / 2;
+        
+        document.getElementById('dipole-result').innerText = 
+            `TOTAL: ${lenFt.toFixed(2)}' / ${lenM.toFixed(2)}m\n` +
+            `LEG: ${legFt.toFixed(2)}' / ${legM.toFixed(2)}m`;
+    }
+</script>
+</body>
+</html>
