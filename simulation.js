@@ -32,13 +32,19 @@ function switchTab(tabId) {
         apertureHud.style.display = 'block';
         wireHud.style.display = 'none';
         groundPlane.visible = false;
+        setMathReadout('aperture');
+        setColorScaleVisibility(true);
     } else if (tabId === 'wire') {
         apertureHud.style.display = 'none';
         wireHud.style.display = 'block';
         updateUIForAntennaType(); 
+        setMathReadout('wire');
+        setColorScaleVisibility(true);
     } else {
         apertureHud.style.display = 'none';
         wireHud.style.display = 'none';
+        setMathReadout('wire');
+        setColorScaleVisibility(false);
     }
 }
 
@@ -159,7 +165,7 @@ class MoMSolver {
 
         const indices_to_feed = feed_indices || [Math.floor(N / 2)];
         indices_to_feed.forEach(idx => {
-            if (idx < N) V.set([idx, 0], math.complex(1.0, 0));
+            if (idx < N) V.set([idx, 0], math.complex(-1.0, 0));
         });
         
         for (let m = 0; m < N; m++) {
@@ -304,6 +310,42 @@ const antennaTypeSelector = document.getElementById('sim-antenna-type');
 const invertedVControls = document.getElementById('inverted-v-controls');
 const yagiUdaControls = document.getElementById('yagi-uda-controls');
 const lengthLabel = document.getElementById('sim-len-label');
+const mathHud = document.getElementById('sim-math');
+const colorScale = document.getElementById('color-scale');
+const colorScaleMax = document.getElementById('color-scale-max');
+const colorScaleMin = document.getElementById('color-scale-min');
+
+function setMathReadout(mode) {
+    if (!mathHud) return;
+
+    if (mode === 'aperture') {
+        mathHud.innerText =
+            "G = eta * (pi * D / lambda)^2\n" +
+            "HPBW ~= 70 * (lambda / D)\n" +
+            "EIRP = P_tx * G\n" +
+            "S = EIRP / (4 * pi * r^2)\n" +
+            "|E| = sqrt(S * Z0)";
+        return;
+    }
+
+    mathHud.innerText =
+        "Z * I = -V\n" +
+        "Z_mn = j*omega*mu0 * int int G(R) (dl_m dot dl_n)\n" +
+        "G(R) = exp(-j*k*R) / (4*pi*R)\n" +
+        "Z_nn ~= j*(Z0*k/(2*pi)) * 2*ln(delta/a)\n" +
+        "E_theta = sum I_n * exp(j*k*r_hat dot r_n) * (u_n dot theta_hat)";
+}
+
+function setColorScaleVisibility(show) {
+    if (!colorScale) return;
+    colorScale.classList.toggle('color-scale-hidden', !show);
+}
+
+function setColorScaleLabels(maxDb, minDb) {
+    if (!colorScaleMax || !colorScaleMin) return;
+    colorScaleMax.innerText = `${maxDb.toFixed(0)} dB`;
+    colorScaleMin.innerText = `${minDb.toFixed(0)} dB`;
+}
 
 /**
  * Updates UI control visibility and labels based on the selected antenna type.
@@ -473,14 +515,22 @@ function visualizePattern(data) {
 
     const particleGeo = new THREE.BufferGeometry();
     const particlePos = [];
+    const particleColors = [];
     
     const thetaSteps = data.length;
     const phiSteps = data[0].length;
+    const maxDb = 0;
+    const minDb = -30;
+    setColorScaleLabels(maxDb, minDb);
     
     for(let t=0; t<thetaSteps; t++) {
         for(let p=0; p<phiSteps; p++) {
             const gain = data[t][p];
-            const r = gain * 3; 
+            const r = gain * 3;
+            const gainDb = 10 * Math.log10(Math.max(gain, 1e-6));
+            const tClamped = Math.min(Math.max((gainDb - minDb) / (maxDb - minDb), 0), 1);
+            const color = new THREE.Color();
+            color.setHSL(0.55 - (0.55 * tClamped), 0.9, 0.55);
             
             const theta = (t / (thetaSteps - 1)) * Math.PI;
             const phi = (p / (phiSteps - 1)) * (2 * Math.PI);
@@ -490,11 +540,13 @@ function visualizePattern(data) {
             const z = r * Math.sin(theta) * Math.sin(phi);
             
             particlePos.push(x, y, z);
+            particleColors.push(color.r, color.g, color.b);
         }
     }
     
     particleGeo.setAttribute('position', new THREE.Float32BufferAttribute(particlePos, 3));
-    const particleMat = new THREE.PointsMaterial({ color: 0x45a29e, size: 0.05 }); 
+    particleGeo.setAttribute('color', new THREE.Float32BufferAttribute(particleColors, 3));
+    const particleMat = new THREE.PointsMaterial({ vertexColors: true, size: 0.05 });
     patternMesh = new THREE.Points(particleGeo, particleMat);
     scene.add(patternMesh);
 }

@@ -144,8 +144,14 @@
     <!-- HUD OVERLAY -->
     <div id="hud-overlay">
         <div class="hud-panel left">
-            <h4>TELEMETRY</h4>
-            <div id="sim-results" class="hud-readout">NO DATA</div>
+            <div class="hud-section">
+                <h4>TELEMETRY</h4>
+                <div id="sim-results" class="hud-readout">NO DATA</div>
+            </div>
+            <div class="hud-section">
+                <h4>MODEL MATH</h4>
+                <div id="sim-math" class="hud-readout hud-math">NO DATA</div>
+            </div>
         </div>
         <div class="hud-panel right" id="aperture-hud" style="display:none">
             <h4>APERTURE DATA</h4>
@@ -156,6 +162,15 @@
     <div id="loader">
         <div class="spinner"></div>
         <div class="loading-text">PROCESSING PHYSICS...</div>
+    </div>
+
+    <div id="color-scale" aria-hidden="true">
+        <div class="color-scale-title">FIELD STRENGTH (dB)</div>
+        <div class="color-scale-bar"></div>
+        <div class="color-scale-labels">
+            <span id="color-scale-max">0 dB</span>
+            <span id="color-scale-min">-30 dB</span>
+        </div>
     </div>
 </div>
 

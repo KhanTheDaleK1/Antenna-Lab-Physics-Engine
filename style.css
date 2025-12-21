@@ -218,12 +218,21 @@ input:focus, select:focus {
     padding-bottom: 5px;
 }
 
+.hud-section + .hud-section {
+    margin-top: 14px;
+}
+
 .hud-readout {
     font-family: var(--font-mono);
     font-size: 0.9em;
     line-height: 1.5;
     color: #fff;
     white-space: pre-wrap;
+}
+
+.hud-math {
+    font-size: 0.75em;
+    color: #cfe9e7;
 }
 
 /* LOADER */
@@ -239,6 +248,46 @@ input:focus, select:focus {
     text-align: center;
     border-radius: 8px;
     z-index: 100;
+}
+
+.color-scale-hidden {
+    display: none;
+}
+
+#color-scale {
+    position: absolute;
+    right: 20px;
+    bottom: 20px;
+    background: var(--panel-bg);
+    border: 1px solid var(--border-color);
+    padding: 10px 12px;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    color: #fff;
+    z-index: 20;
+    min-width: 150px;
+}
+
+.color-scale-title {
+    font-size: 0.7em;
+    letter-spacing: 0.5px;
+    color: var(--accent-color);
+    margin-bottom: 6px;
+}
+
+.color-scale-bar {
+    height: 10px;
+    border-radius: 3px;
+    background: linear-gradient(90deg, #0b0c10 0%, #1f7a7a 35%, #66fcf1 70%, #f4f9f8 100%);
+    border: 1px solid rgba(102, 252, 241, 0.35);
+}
+
+.color-scale-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.65em;
+    margin-top: 6px;
+    opacity: 0.9;
 }
 
 .spinner {
