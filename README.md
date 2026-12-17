@@ -1,18 +1,35 @@
 # Antenna Lab Physics Engine
 
-A browser-based electromagnetic simulation engine designed to solve Maxwell's Equations in the frequency domain. This project focuses on high physical fidelity for antenna analysis.
+A high-fidelity, browser-based electromagnetic simulation engine designed to solve Maxwell's Equations in the frequency domain for antenna analysis.
 
 ## Features
-- Wire simulations (Dipole, Monopole, Inverted V, Yagi-Uda)
-- Aperture modeling (Parabolic Dish)
-- Coax loss analysis
-- Frequency bandwidth sweeps
+- **Antenna Modeling:** Support for various wire-based structures, including:
+  - Dipole
+  - Monopole
+  - Inverted V
+  - Yagi-Uda
+- **Advanced Modeling:** Aperture modeling (e.g., Parabolic Dish).
+- **Analysis Tools:**
+  - Coax loss calculation.
+  - Frequency bandwidth sweeps.
+- **Physics Engine:** Dedicated numerical engine for solving induced currents in parasitic elements.
 
 ## Technologies
-- JavaScript (ES6+)
-- Three.js (Visualization)
-- Math.js (Numerical computation)
+- **Core:** JavaScript (ES6+)
+- **Visualization:** Three.js
+- **Numerical Computation:** Math.js (utilizing `decimal.js` for high precision)
+- **Testing:** Headless Node.js-based simulation testing.
 
-## Standards
-- Units: SI Units
-- Precision: Float64
+## Technical Standards
+- **Units:** SI Units (meters, hertz, amperes, etc.)
+- **Precision:** Float64 / arbitrary precision via math libraries.
+
+## Development & Testing
+To run the project's physics simulation tests, use:
+
+```bash
+npm test
+```
+
+## License
+MIT
