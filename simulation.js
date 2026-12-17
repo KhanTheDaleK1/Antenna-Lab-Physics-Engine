@@ -4,6 +4,15 @@
  * @description Core logic for the Antenna Lab Engineering Dashboard.
  */
 
+// Check if running in Node.js for testing
+const isNode = typeof window === 'undefined';
+let math;
+if (isNode) {
+    math = require('mathjs');
+} else {
+    math = window.math;
+}
+
 // --- STATE MANAGEMENT ---
 let currentTab = 'wire';
 let patternMesh = null;
@@ -50,55 +59,58 @@ function switchTab(tabId) {
 }
 
 // --- THREE.JS SCENE SETUP ---
-const container = document.getElementById('canvas-container');
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b0c10);
+let scene, camera, renderer, controls, gridHelper, ambientLight, dirLight, antennaGroup, groundPlane;
+if (!isNode) {
+    const container = document.getElementById('canvas-container');
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0c10);
 
-const camera = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 0.1, 1000);
-camera.position.set(2, 2, 5);
-camera.lookAt(0, 0, 0);
+    camera = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 0.1, 1000);
+    camera.position.set(2, 2, 5);
+    camera.lookAt(0, 0, 0);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-renderer.setSize(container.clientWidth, container.clientHeight);
-container.appendChild(renderer.domElement);
-
-const controls = new THREE.OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-
-const gridHelper = new THREE.GridHelper(10, 20, 0x1f2833, 0x0b0c10);
-scene.add(gridHelper);
-
-// Lighting for Lambert materials.
-const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-scene.add(ambientLight);
-const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
-dirLight.position.set(5, 10, 7);
-scene.add(dirLight);
-
-// --- SHARED VISUALS ---
-const antennaGroup = new THREE.Group();
-scene.add(antennaGroup);
-
-const groundPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(10, 10),
-    new THREE.MeshBasicMaterial({ color: 0x1f2833, side: THREE.DoubleSide, transparent: true, opacity: 0.3 })
-);
-groundPlane.rotation.x = -Math.PI / 2;
-groundPlane.visible = false;
-scene.add(groundPlane);
-
-function animate() {
-    requestAnimationFrame(animate);
-    controls.update();
-    renderer.render(scene, camera);
-}
-animate();
-
-window.addEventListener('resize', () => {
-    camera.aspect = container.clientWidth / container.clientHeight;
-    camera.updateProjectionMatrix();
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setSize(container.clientWidth, container.clientHeight);
-});
+    container.appendChild(renderer.domElement);
+
+    controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    gridHelper = new THREE.GridHelper(10, 20, 0x1f2833, 0x0b0c10);
+    scene.add(gridHelper);
+
+    // Lighting for Lambert materials.
+    ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+    scene.add(ambientLight);
+    dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+    dirLight.position.set(5, 10, 7);
+    scene.add(dirLight);
+
+    // --- SHARED VISUALS ---
+    antennaGroup = new THREE.Group();
+    scene.add(antennaGroup);
+
+    groundPlane = new THREE.Mesh(
+        new THREE.PlaneGeometry(10, 10),
+        new THREE.MeshBasicMaterial({ color: 0x1f2833, side: THREE.DoubleSide, transparent: true, opacity: 0.3 })
+    );
+    groundPlane.rotation.x = -Math.PI / 2;
+    groundPlane.visible = false;
+    scene.add(groundPlane);
+
+    function animate() {
+        requestAnimationFrame(animate);
+        controls.update();
+        renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+        camera.aspect = container.clientWidth / container.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(container.clientWidth, container.clientHeight);
+    });
+}
 
 // --- HELPERS ---
 function getUIElement(id) {
@@ -268,6 +280,7 @@ class MoMSolver {
         indices_to_feed.forEach(idx => {
             if (idx < N) V.set([idx, 0], math.complex(-1.0, 0));
         });
+        // Parasitic elements (V=0) are already handled by V being initialized to zeros
 
         for (let m = 0; m < N; m++) {
             for (let n = 0; n < N; n++) {
@@ -278,13 +291,15 @@ class MoMSolver {
                 if (m === n) {
                     const delta = this.segments[m].length;
                     const a = this.segments[m].radius;
-                    const shapeFactor = 2 * Math.log(delta / a);
+                    // Bug 2: Corrected scaling in log argument
+                    const shapeFactor = 2 * Math.log(delta / (2 * a));
                     const Z_nn = math.multiply(math.complex(0, -1 * (this.Z0 * this.k * delta) / (2 * Math.PI)), shapeFactor);
                     Z.set([m, n], Z_nn);
                 } else {
-                    const phase = math.exp(math.multiply(math.complex(0, -this.k), dist));
+                    const phase = math.exp(math.complex(0, -this.k * dist));
                     const greens = dist > 0 ? math.divide(phase, (4 * Math.PI * dist)) : 0;
-                    let Z_vector = math.multiply(math.complex(0, -this.omega * this.mu0 * this.segments[m].length * this.segments[n].length), greens);
+                    // Bug 1: Fixed phase sign error - changed to positive 'j' (complex part 1.0)
+                    let Z_vector = math.multiply(math.complex(0, this.omega * this.mu0 * this.segments[m].length * this.segments[n].length), greens);
                     const orientation_dot = math.dot(this.segments[m].orientation.toArray(), this.segments[n].orientation.toArray());
                     Z_vector = math.multiply(Z_vector, orientation_dot);
                     Z.set([m, n], Z_vector);
@@ -569,8 +584,16 @@ function runSystemDiagnostic() {
 }
 
 // --- INITIALIZATION ---
-window.addEventListener('DOMContentLoaded', () => {
-    const sel = getUIElement('sim-antenna-type');
-    if (sel) sel.addEventListener('change', updateUIForAntennaType);
-    switchTab('wire');
-});
+if (!isNode) {
+if (!isNode) {
+    window.addEventListener('DOMContentLoaded', () => {
+        const sel = getUIElement('sim-antenna-type');
+        if (sel) sel.addEventListener('change', updateUIForAntennaType);
+        switchTab('wire');
+    });
+}
+}
+
+if (isNode) {
+    module.exports = { MoMSolver };
+}
