@@ -36,7 +36,7 @@ global.THREE = {
     BufferGeometry: class {}
 };
 
-const { MoMSolver } = require('./simulation.js');
+const { MoMSolver } = require('./physics_solver.js');
 
 function testPhysicsFixes() {
     console.log("Running physics tests...");
