@@ -585,13 +585,11 @@ function runSystemDiagnostic() {
 
 // --- INITIALIZATION ---
 if (!isNode) {
-if (!isNode) {
     window.addEventListener('DOMContentLoaded', () => {
         const sel = getUIElement('sim-antenna-type');
         if (sel) sel.addEventListener('change', updateUIForAntennaType);
         switchTab('wire');
     });
-}
 }
 
 if (isNode) {
