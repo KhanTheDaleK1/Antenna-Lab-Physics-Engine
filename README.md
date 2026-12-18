@@ -25,6 +25,12 @@ A high-fidelity, browser-based electromagnetic simulation engine designed to sol
 - **Precision:** Float64 / arbitrary precision via math libraries.
 
 ## Development & Testing
+First, install dependencies:
+
+```bash
+npm install
+```
+
 To run the project's physics simulation tests, use:
 
 ```bash

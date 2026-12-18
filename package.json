@@ -1,6 +1,8 @@
 {
   "scripts": {
-    "test": "node test_physics.js"
+    "test": "node test_physics.js",
+    "build": "echo 'No build step required for this static project.'",
+    "lint": "node --check simulation.js test_physics.js"
   },
   "dependencies": {
     "mathjs": "^15.1.0"
